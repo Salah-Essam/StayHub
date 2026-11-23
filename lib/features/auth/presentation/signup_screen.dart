@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:stayhub/features/auth/data/auth_service.dart';
 
 class SignUpScreen extends StatefulWidget {
   const SignUpScreen({super.key});
@@ -12,6 +13,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final AuthService _authService = AuthService();
+
   bool _isPasswordVisible = false;
   bool _isLoading = false;
 
@@ -23,28 +26,46 @@ class _SignUpScreenState extends State<SignUpScreen> {
     super.dispose();
   }
 
-  void _handleSignUp() {
-    if (_formKey.currentState!.validate()) {
-      setState(() {
-        _isLoading = true;
-      });
+  Future<void> _handleSignUp() async {
+    if (!_formKey.currentState!.validate()) return;
 
-      // TODO: هنا سنربط مع الـ API الخاص بإنشاء حساب جديد لاحقاً
-      Future.delayed(const Duration(seconds: 2), () {
-        if (mounted) {
-          setState(() {
-            _isLoading = false;
-          });
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('تم إنشاء الحساب بنجاح!'),
-              backgroundColor: Colors.green,
-            ),
-          );
-          // العودة لتسجيل الدخول أو الانتقال للرئيسية
-          Navigator.pop(context);
-        }
-      });
+    setState(() => _isLoading = true);
+
+    try {
+      final fullNameParts = _nameController.text.trim().split(RegExp(r'\s+'));
+      final firstName = fullNameParts.first;
+      final lastName = fullNameParts.length > 1
+          ? fullNameParts.sublist(1).join(' ')
+          : 'User';
+
+      await _authService.register(
+        email: _emailController.text,
+        password: _passwordController.text,
+        firstName: firstName,
+        lastName: lastName,
+      );
+
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Account created successfully!'),
+          backgroundColor: Colors.green,
+        ),
+      );
+      Navigator.pop(context);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+
+      final msg = AuthService.parseErrorMessage(
+        e,
+        fallback: 'Sign up failed. Please try again.',
+      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(msg), backgroundColor: Colors.red));
     }
   }
 

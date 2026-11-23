@@ -1,121 +1,415 @@
 import 'package:flutter/material.dart';
+import 'package:stayhub/core/localization/app_locale.dart';
+import 'package:stayhub/features/admin/presentation/admin_panel_screen.dart';
+import 'package:stayhub/features/ai_chatbot/presentation/ai_chatbot_widget.dart';
+import 'package:stayhub/features/auth/presentation/login_screen.dart';
+import 'package:stayhub/features/host_dashboard/presentation/host_dashboard_screen.dart';
 import 'package:stayhub/features/host_verification/presentation/host_verification_form_screen.dart';
+import 'package:stayhub/features/listings/presentation/property_details_screen.dart';
+import 'package:stayhub/features/listings/presentation/search_results_screen.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
-  // دالة محاكاة فحص حالة المضيف والتحويل الذكي (Switch to Hosting)
-  void _handleSwitchToHosting(BuildContext context) async {
-    // 1. إظهار مؤشر تحميل مؤقت
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  final _locationController = TextEditingController();
+  bool _altDates = false;
+  int _guestsCount = 2;
+
+  void _handleSwitchToHosting(BuildContext context) {
+    final tr = AppLocaleController.tr;
     showDialog(
       context: context,
-      barrierDismissible: false,
-      builder: (context) =>
-          const Center(child: CircularProgressIndicator(color: Colors.teal)),
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('Host Mode (Wireframe Navigation)', 'وضع المضيف (تنقل تجريبي)')),
+        content: Text(tr('Choose host verification state to simulate:', 'اختر الحالة لمحاكاة الانتقال:')),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const HostVerificationFormScreen(),
+                ),
+              );
+            },
+            child: Text(tr('Unverified -> KYC Screen', 'غير موثق -> صفحة KYC')),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const HostDashboardScreen(),
+                ),
+              );
+            },
+            child: Text(tr('Verified -> Host Dashboard', 'موثق -> لوحة تحكم المضيف')),
+          ),
+        ],
+      ),
     );
-
-    // محاكاة استدعاء الـ API: GET /host-verifications/me/status
-    await Future.delayed(const Duration(seconds: 1));
-
-    if (context.mounted) {
-      Navigator.pop(context); // إغلاق التحميل
-
-      // افتراضياً سنفترض هنا أن المستخدم لم يرسل المستندات بعد (NOT_SUBMITTED)
-      // يمكنك لاحقاً ربطها بالنتيجة الحقيقية القادمة من الـ API
-      String verificationStatus = 'NOT_SUBMITTED';
-
-      if (verificationStatus == 'APPROVED') {
-        // الانتقال لوحة تحكم المضيف
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('أهلاً بك في لوحة تحكم المضيف!')),
-        );
-      } else if (verificationStatus == 'NOT_SUBMITTED') {
-        // الانتقال لنموذج توثيق الهوية (KYC Form)
-        // Navigator.push(context, MaterialPageRoute(builder: (context) => const HostVerificationFormScreen()));
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => HostVerificationFormScreen()),
-        );
-      } else if (verificationStatus == 'PENDING') {
-        // الانتقال لشاشة الانتظار
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('طلبك قيد المراجعة حالياً')),
-        );
-      }
-    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final tr = AppLocaleController.tr;
+
+    final List<Map<String, dynamic>> categories = [
+      {'title': tr('Beaches', 'شواطئ'), 'icon': Icons.beach_access},
+      {'title': tr('Weekend Getaways', 'عطلات نهاية الأسبوع'), 'icon': Icons.weekend},
+      {'title': tr('City Stays', 'إقامات المدن'), 'icon': Icons.location_city},
+      {'title': tr('Luxury', 'الفخامة'), 'icon': Icons.diamond_outlined},
+    ];
+
+    final List<Map<String, String>> featuredProperties = [
+      {
+        'title': tr('Beachfront Chalet - North Coast', 'شاليه بإطلالة مباشرة على البحر - الساحل الشمالي'),
+        'location': tr('North Coast, Egypt', 'الساحل الشمالي، مصر'),
+        'price': '2,500',
+        'type': tr('Chalet', 'شاليه'),
+      },
+      {
+        'title': tr('Modern Apartment in Zamalek', 'شقة مودرن في قلب الزمالك'),
+        'location': tr('Cairo, Egypt', 'القاهرة، مصر'),
+        'price': '1,400',
+        'type': tr('Apartment', 'شقة'),
+      },
+      {
+        'title': tr('Private Villa with Pool - El Gouna', 'فيلا خاصة بمسبح وحديقة - الجونة'),
+        'location': tr('Hurghada, Egypt', 'الغردقة، مصر'),
+        'price': '4,800',
+        'type': tr('Villa', 'فيلا'),
+      },
+    ];
+
+    final selectedDates = _altDates
+        ? tr('Nov 25 - Nov 28', '25 نوفمبر - 28 نوفمبر')
+        : tr('Nov 20 - Nov 23', '20 نوفمبر - 23 نوفمبر');
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('StayHub'),
-        centerTitle: false,
         actions: [
-          // زر التحول إلى وضع المضيف (Switch to Hosting)
+          const LanguageToggleButton(),
           TextButton.icon(
             onPressed: () => _handleSwitchToHosting(context),
-            icon: const Icon(Icons.storefront, color: Colors.teal),
-            label: const Text(
-              'ارفع عقارك',
-              style: TextStyle(color: Colors.teal, fontWeight: FontWeight.bold),
-            ),
+            icon: const Icon(Icons.storefront, color: Colors.teal, size: 18),
+            label: Text(tr('Host Mode', 'وضع المضيف')),
           ),
-          const SizedBox(width: 8),
+          IconButton(
+            tooltip: tr('Login', 'تسجيل الدخول'),
+            icon: const Icon(Icons.person_outline),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const LoginScreen()),
+              );
+            },
+          ),
         ],
       ),
-      body: Padding(
+      drawer: Drawer(
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            DrawerHeader(
+              decoration: const BoxDecoration(color: Colors.teal),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  const Text('StayHub Wireframes',
+                      style: TextStyle(color: Colors.white, fontSize: 20)),
+                  Text(
+                    tr('Quick Navigation Across All Screens', 'التنقل السريع بين جميع الشاشات'),
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.home),
+              title: Text(tr('1. Home Page', '1. الصفحة الرئيسية (Home)')),
+              onTap: () => Navigator.pop(context),
+            ),
+            ListTile(
+              leading: const Icon(Icons.search),
+              title: Text(tr('2. Search Results & Filters', '2. نتائج البحث والفلترة')),
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => const SearchResultsScreen()),
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.verified_user),
+              title: Text(tr('3. Host KYC Verification', '3. توثيق هوية المضيف (KYC)')),
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => const HostVerificationFormScreen()),
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.dashboard),
+              title: Text(tr('4. Host Dashboard', '4. لوحة تحكم المضيف')),
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => const HostDashboardScreen()),
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.admin_panel_settings),
+              title: Text(tr('5. Admin Panel', '5. لوحة تحكم المشرف')),
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const AdminPanelScreen()),
+                );
+              },
+            ),
+            const Divider(),
+            ListTile(
+              leading: const Icon(Icons.language, color: Colors.teal),
+              title: Text(tr('Switch to Arabic (العربية)', 'التبديل إلى الإنجليزية (English)')),
+              onTap: () {
+                AppLocaleController.toggleLanguage();
+                Navigator.pop(context);
+              },
+            ),
+          ],
+        ),
+      ),
+      floatingActionButton: const AiChatbotFloatingButton(),
+      body: SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // شريط البحث الوهمي
-            TextField(
-              decoration: InputDecoration(
-                hintText: 'ابحث عن وجهتك، إقامة، أو شاطئ...',
-                prefixIcon: const Icon(Icons.search),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
+            // Quick Search Bar (Location, Dates, Guests)
+            Card(
+              elevation: 1,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(color: Colors.grey.shade300),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(12.0),
+                child: Column(
+                  children: [
+                    TextField(
+                      controller: _locationController,
+                      decoration: InputDecoration(
+                        labelText: tr('Location / Destination', 'المنطقة / الوجهة'),
+                        hintText: tr('e.g. North Coast, Cairo...', 'مثال: الساحل الشمالي، القاهرة...'),
+                        prefixIcon: const Icon(Icons.location_on_outlined),
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () {
+                              setState(() {
+                                _altDates = !_altDates;
+                              });
+                            },
+                            icon: const Icon(Icons.calendar_today, size: 16),
+                            label: Text(selectedDates,
+                                style: const TextStyle(fontSize: 12)),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () {
+                              setState(() {
+                                _guestsCount = (_guestsCount % 6) + 1;
+                              });
+                            },
+                            icon: const Icon(Icons.people_outline, size: 16),
+                            label: Text(
+                              tr('$_guestsCount Guests', '$_guestsCount ضيوف'),
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => SearchResultsScreen(
+                                initialQuery: _locationController.text.isEmpty
+                                    ? null
+                                    : _locationController.text,
+                              ),
+                            ),
+                          );
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.teal,
+                          foregroundColor: Colors.white,
+                        ),
+                        icon: const Icon(Icons.search),
+                        label: Text(tr('Search Properties', 'بحث عن عقار')),
+                      ),
+                    ),
+                  ],
                 ),
-                filled: true,
-                fillColor: Colors.grey.shade100,
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 20),
 
-            const Text(
-              'العقارات المتاحة',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            // Property Categories
+            Text(
+              tr('Browse by Category', 'تصفح حسب الفئة'),
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
-            const SizedBox(height: 12),
-
-            // قائمة العقارات (كمثال تجريبي للمسافر)
-            Expanded(
-              child: ListView.builder(
-                itemCount: 3,
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 85,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: categories.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 10),
                 itemBuilder: (context, index) {
-                  return Card(
-                    margin: const EdgeInsets.only(bottom: 16),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                  final cat = categories[index];
+                  return InkWell(
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              SearchResultsScreen(initialCategory: cat['title']),
+                        ),
+                      );
+                    },
+                    child: Container(
+                      width: 125,
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: Colors.grey.shade300),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(cat['icon'], color: Colors.teal),
+                          const SizedBox(height: 6),
+                          Text(
+                            cat['title'],
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ],
+                      ),
                     ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 20),
+
+            // Featured & Recommended Properties
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  tr('Featured & Recommended', 'العقارات المميزة والمقترحة'),
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                TextButton(
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const SearchResultsScreen()),
+                    );
+                  },
+                  child: Text(tr('View All', 'عرض الكل')),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ListView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: featuredProperties.length,
+              itemBuilder: (context, index) {
+                final prop = featuredProperties[index];
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(color: Colors.grey.shade300),
+                  ),
+                  child: InkWell(
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => PropertyDetailsScreen(
+                            title: prop['title']!,
+                            location: prop['location']!,
+                            pricePerNight: prop['price']!,
+                          ),
+                        ),
+                      );
+                    },
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Container(
-                          height: 150,
+                          height: 130,
                           width: double.infinity,
                           decoration: BoxDecoration(
-                            color: Colors.grey.shade300,
+                            color: Colors.grey.shade200,
                             borderRadius: const BorderRadius.vertical(
                               top: Radius.circular(12),
                             ),
                           ),
-                          child: const Icon(
-                            Icons.image,
-                            size: 50,
-                            color: Colors.grey,
+                          child: Center(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Icon(Icons.image_outlined,
+                                    size: 40, color: Colors.grey),
+                                Text(
+                                  tr('[Property Image]', '[صورة العقار]'),
+                                  style: const TextStyle(color: Colors.grey),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                         Padding(
@@ -123,27 +417,35 @@ class HomeScreen extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
-                                'شقة راقية بإطلالة مميزة',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                ),
+                              Text(
+                                prop['title']!,
+                                style: const TextStyle(
+                                    fontSize: 15, fontWeight: FontWeight.bold),
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                'القاهرة، مصر • 1,200 ج.م / ليلة',
-                                style: TextStyle(color: Colors.grey.shade600),
+                                '${prop['location']} • ${prop['type']}',
+                                style: TextStyle(
+                                    color: Colors.grey.shade600, fontSize: 13),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                tr('${prop['price']} EGP / night', '${prop['price']} ج.م / ليلة'),
+                                style: const TextStyle(
+                                  color: Colors.teal,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                             ],
                           ),
                         ),
                       ],
                     ),
-                  );
-                },
-              ),
+                  ),
+                );
+              },
             ),
+            const SizedBox(height: 60),
           ],
         ),
       ),

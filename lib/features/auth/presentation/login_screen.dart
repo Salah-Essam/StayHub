@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:stayhub/features/Home/presentation/home_screen.dart';
+import 'package:stayhub/features/auth/data/auth_service.dart';
 import 'package:stayhub/features/auth/presentation/signup_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -13,6 +14,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final AuthService _authService = AuthService();
   bool _isPasswordVisible = false;
   bool _isLoading = false;
 
@@ -23,33 +25,43 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _handleLogin() {
-    if (_formKey.currentState!.validate()) {
-      setState(() {
-        _isLoading = true;
-      });
+  Future<void> _handleLogin() async {
+    if (!_formKey.currentState!.validate()) return;
 
-      // TODO: هنا سنربط مع الـ API الخاص بتسجيل الدخول لاحقاً
-      Future.delayed(const Duration(seconds: 2), () {
-        if (mounted) {
-          setState(() {
-            _isLoading = false;
-          });
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-              builder: (context) => const HomeScreen(), // استبدل هذا بالشاشة الرئيسية بعد تسجيل الدخول
-            ),
-          );
-          // بعد نجاح الدخول الانتقال إلى الصفحة الرئيسية (Home Screen)
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('تم تسجيل الدخول بنجاح!'),
-              backgroundColor: Colors.green,
-            ),
-          );
-        }
-      });
+    setState(() => _isLoading = true);
+
+    try {
+      final tokens = await _authService.login(
+        email: _emailController.text,
+        password: _passwordController.text,
+      );
+
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+
+      // TODO: احفظ tokens.accessToken و tokens.refreshToken في FlutterSecureStorage
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Logged in successfully!'),
+          backgroundColor: Colors.green,
+        ),
+      );
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => const HomeScreen()),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+
+      final msg = AuthService.parseErrorMessage(
+        e,
+        fallback: 'Login failed. Please check your credentials.',
+      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(msg), backgroundColor: Colors.red));
     }
   }
 
@@ -66,7 +78,6 @@ class _LoginScreenState extends State<LoginScreen> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // الشعار أوالرمز التعبيري للمنصة
                   const Icon(
                     Icons.real_estate_agent_rounded,
                     size: 80,
@@ -203,7 +214,6 @@ class _LoginScreenState extends State<LoginScreen> {
                               builder: (context) => const SignUpScreen(),
                             ),
                           );
-                          // TODO: الانتقال إلى شاشة Sign Up
                         },
                         child: const Text(
                           'إنشاء حساب جديد',
