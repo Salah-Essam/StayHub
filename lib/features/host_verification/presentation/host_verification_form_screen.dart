@@ -162,7 +162,8 @@ class _HostVerificationFormScreenState
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (context) => const Center(child: CircularProgressIndicator()),
+      builder: (context) =>
+          const Center(child: CircularProgressIndicator(color: Colors.teal)),
     );
 
     try {
@@ -250,10 +251,53 @@ class _HostVerificationFormScreenState
     }
   }
 
+  InputDecoration _inputDecoration({
+    required String label,
+    required IconData icon,
+  }) {
+    return InputDecoration(
+      labelText: label,
+      prefixIcon: Icon(icon, color: Colors.teal.shade700),
+      filled: true,
+      fillColor: const Color(0xFFF6F8F8),
+      contentPadding: const EdgeInsets.symmetric(vertical: 16, horizontal: 14),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide.none,
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: Colors.grey.shade200),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: Colors.teal, width: 1.6),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: Colors.red.shade300),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: Colors.red.shade400, width: 1.6),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('توثيق حساب المضيف'), centerTitle: true),
+      backgroundColor: const Color(0xFFF6F8F8),
+      appBar: AppBar(
+        title: const Text(
+          'توثيق حساب المضيف',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+        centerTitle: true,
+        backgroundColor: Colors.white,
+        elevation: 0,
+        surfaceTintColor: Colors.white,
+      ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
         child: Form(
@@ -261,124 +305,243 @@ class _HostVerificationFormScreenState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // شريط الملاحظات (إن وجد)
               if (_activeNote != null && _activeNote!.trim().isNotEmpty) ...[
                 Container(
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: Colors.amber.shade100,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: Colors.amber.shade700),
+                    color: Colors.amber.shade50,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.amber.shade300),
                   ),
                   child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.info_outline, color: Colors.amber),
-                      const SizedBox(width: 8),
+                      Icon(Icons.info_outline, color: Colors.amber.shade800),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           _activeNote!,
-                          style: const TextStyle(fontWeight: FontWeight.w500),
+                          style: TextStyle(
+                            color: Colors.amber.shade900,
+                            fontWeight: FontWeight.w600,
+                            height: 1.4,
+                          ),
                         ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 20),
               ],
-              const Text(
-                'البيانات الشخصية',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _nameController,
-                decoration: const InputDecoration(
-                  labelText: 'الاسم بالكامل (مطابق للهوية)',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.person),
+
+              // بطاقة البيانات الشخصية
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.04),
+                      blurRadius: 12,
+                      offset: const Offset(0, 5),
+                    ),
+                  ],
                 ),
-                validator: (value) {
-                  if (value == null || value.trim().isEmpty) {
-                    return 'برجاء إدخال الاسم بالكامل';
-                  }
-                  if (value.trim().length > 150) {
-                    return 'الاسم يجب ألا يتجاوز 150 حرفاً';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _phoneController,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(
-                  labelText: 'رقم الهاتف',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.phone),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.teal.withValues(alpha: 0.1),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.person_outline_rounded,
+                            color: Colors.teal,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        const Text(
+                          'البيانات الشخصية',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+                    TextFormField(
+                      controller: _nameController,
+                      decoration: _inputDecoration(
+                        label: 'الاسم بالكامل (مطابق للهوية)',
+                        icon: Icons.badge_outlined,
+                      ),
+                      validator: (value) {
+                        if (value == null || value.trim().isEmpty) {
+                          return 'برجاء إدخال الاسم بالكامل';
+                        }
+                        if (value.trim().length > 150) {
+                          return 'الاسم يجب ألا يتجاوز 150 حرفاً';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _phoneController,
+                      keyboardType: TextInputType.phone,
+                      decoration: _inputDecoration(
+                        label: 'رقم الهاتف',
+                        icon: Icons.phone_iphone_rounded,
+                      ),
+                      validator: (value) {
+                        if (value == null || value.trim().isEmpty) {
+                          return 'برجاء إدخال رقم الهاتف';
+                        }
+                        if (value.trim().length > 30) {
+                          return 'رقم الهاتف يجب ألا يتجاوز 30 حرفاً';
+                        }
+                        return null;
+                      },
+                    ),
+                  ],
                 ),
-                validator: (value) {
-                  if (value == null || value.trim().isEmpty) {
-                    return 'برجاء إدخال رقم الهاتف';
-                  }
-                  if (value.trim().length > 30) {
-                    return 'رقم الهاتف يجب ألا يتجاوز 30 حرفاً';
-                  }
-                  return null;
-                },
+              ),
+              const SizedBox(height: 20),
+
+              // بطاقة رفع المستندات
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.04),
+                      blurRadius: 12,
+                      offset: const Offset(0, 5),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.teal.withValues(alpha: 0.1),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.document_scanner_outlined,
+                            color: Colors.teal,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        const Expanded(
+                          child: Text(
+                            'المستندات الرسمية (يجب رفع الصور الثلاث)',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+
+                    // وجه البطاقة (أبعاد بطاقة حقيقية 1.58:1)
+                    _ImageUploadCard(
+                      title: 'وجه البطاقة الشخصية',
+                      selectedFile: _model.idFront,
+                      previewBytes: _idFrontBytes,
+                      existingUrl: _existingIdFrontUrl,
+                      aspectRatio: 1.58,
+                      onTap: () =>
+                          _pickImage(ImageSource.gallery, slot: 'id_front'),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // ظهر البطاقة (أبعاد بطاقة حقيقية 1.58:1)
+                    _ImageUploadCard(
+                      title: 'ظهر البطاقة الشخصية',
+                      selectedFile: _model.idBack,
+                      previewBytes: _idBackBytes,
+                      existingUrl: _existingIdBackUrl,
+                      aspectRatio: 1.58,
+                      onTap: () =>
+                          _pickImage(ImageSource.gallery, slot: 'id_back'),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // صورة السيلفي (مربعة 1:1) - وتوضع في المنتصف لتكون أصغر وأكثر واقعية
+                    Center(
+                      child: SizedBox(
+                        width: 200, // عرض ثابت للسيلفي
+                        child: _ImageUploadCard(
+                          title: 'صورة شخصية حية (سيلفي)',
+                          selectedFile: _model.selfiePhoto,
+                          previewBytes: _selfieBytes,
+                          existingUrl: _existingSelfieUrl,
+                          icon: Icons.camera_alt_outlined,
+                          aspectRatio: 1.0, // مربعة
+                          onTap: () => _pickImage(
+                            kIsWeb ? ImageSource.gallery : ImageSource.camera,
+                            slot: 'selfie',
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 24),
-              const Text(
-                'رفع المستندات الرسمية (يجب رفع الصور الثلاث)',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 12),
-              _ImageUploadCard(
-                title: 'وجه البطاقة الشخصية (ID Front)',
-                selectedFile: _model.idFront,
-                previewBytes: _idFrontBytes,
-                existingUrl: _existingIdFrontUrl,
-                onTap: () => _pickImage(ImageSource.gallery, slot: 'id_front'),
-              ),
-              const SizedBox(height: 12),
-              _ImageUploadCard(
-                title: 'ظهر البطاقة الشخصية (ID Back)',
-                selectedFile: _model.idBack,
-                previewBytes: _idBackBytes,
-                existingUrl: _existingIdBackUrl,
-                onTap: () => _pickImage(ImageSource.gallery, slot: 'id_back'),
-              ),
-              const SizedBox(height: 12),
-              _ImageUploadCard(
-                title: 'صورة شخصية حية (Selfie)',
-                selectedFile: _model.selfiePhoto,
-                previewBytes: _selfieBytes,
-                existingUrl: _existingSelfieUrl,
-                icon: Icons.camera_alt,
-                onTap: () => _pickImage(
-                  kIsWeb ? ImageSource.gallery : ImageSource.camera,
-                  slot: 'selfie',
-                ),
-              ),
-              const SizedBox(height: 24),
+
+              // زر الإرسال
               SizedBox(
                 width: double.infinity,
-                height: 50,
+                height: 54,
                 child: ElevatedButton(
                   onPressed: _isSubmitting ? null : _submitForm,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.teal,
                     foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                   ),
                   child: _isSubmitting
-                      ? const CircularProgressIndicator(color: Colors.white)
+                      ? const SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                            strokeWidth: 2.4,
+                          ),
+                        )
                       : const Text(
                           'إرسال طلب التوثيق',
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
+                            letterSpacing: 0.3,
                           ),
                         ),
                 ),
               ),
+              const SizedBox(height: 30),
             ],
           ),
         ),
@@ -393,6 +556,7 @@ class _ImageUploadCard extends StatelessWidget {
   final Uint8List? previewBytes;
   final String? existingUrl;
   final IconData icon;
+  final double aspectRatio; // خاصية جديدة لتحديد أبعاد البطاقة
   final VoidCallback onTap;
 
   const _ImageUploadCard({
@@ -400,7 +564,8 @@ class _ImageUploadCard extends StatelessWidget {
     this.selectedFile,
     this.previewBytes,
     this.existingUrl,
-    this.icon = Icons.photo_library,
+    this.icon = Icons.photo_library_outlined,
+    this.aspectRatio = 1.58, // القيمة الافتراضية للبطاقات
     required this.onTap,
   });
 
@@ -426,45 +591,89 @@ class _ImageUploadCard extends StatelessWidget {
         existingUrl!,
         fit: BoxFit.cover,
         width: double.infinity,
-        errorBuilder: (_, __, ___) => const Center(
-          child: Text('تعذر معاينة الصورة السابقة — يرجى رفع صورة جديدة'),
+        errorBuilder: (_, __, ___) => Center(
+          child: Text(
+            'تعذر معاينة الصورة السابقة\nيرجى رفع صورة جديدة',
+            style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+            textAlign: TextAlign.center,
+          ),
         ),
       );
     }
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        height: 125,
-        width: double.infinity,
-        decoration: BoxDecoration(
-          border: Border.all(
-            color: hasNewImage ? Colors.green : Colors.grey.shade400,
-            width: hasNewImage ? 2 : 1,
+    return AspectRatio(
+      aspectRatio: aspectRatio,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          decoration: BoxDecoration(
+            border: Border.all(
+              color: hasNewImage ? Colors.green.shade400 : Colors.grey.shade300,
+              width: hasNewImage ? 2 : 1.5,
+            ),
+            borderRadius: BorderRadius.circular(14),
+            color: const Color(0xFFF6F8F8),
           ),
-          borderRadius: BorderRadius.circular(8),
-          color: Colors.grey.shade50,
-        ),
-        child: imageWidget != null
-            ? ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: imageWidget,
-              )
-            : Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(icon, size: 36, color: Colors.grey.shade600),
-                  const SizedBox(height: 8),
-                  Text(
-                    title,
-                    style: TextStyle(
-                      color: Colors.grey.shade700,
-                      fontWeight: FontWeight.w500,
+          child: imageWidget != null
+              ? Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: imageWidget,
                     ),
-                  ),
-                ],
-              ),
+                    // أيقونة صغيرة للدلالة على إمكانية التغيير
+                    Positioned(
+                      bottom: 8,
+                      right: 8,
+                      child: Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.6),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.edit,
+                          color: Colors.white,
+                          size: 16,
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              : Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.teal.withValues(alpha: 0.1),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(icon, size: 24, color: Colors.teal),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      title,
+                      style: TextStyle(
+                        color: Colors.grey.shade800,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13.5,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'اضغط للرفع',
+                      style: TextStyle(
+                        color: Colors.grey.shade500,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+        ),
       ),
     );
   }

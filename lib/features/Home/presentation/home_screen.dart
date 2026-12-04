@@ -4,6 +4,7 @@ import 'package:stayhub/core/localization/app_locale.dart';
 import 'package:stayhub/features/admin/presentation/admin_panel_screen.dart';
 import 'package:stayhub/features/ai_chatbot/presentation/ai_chatbot_widget.dart';
 import 'package:stayhub/features/auth/data/auth_service.dart';
+import 'package:stayhub/features/auth/data/auth_storage.dart';
 import 'package:stayhub/features/auth/presentation/login_screen.dart';
 import 'package:stayhub/features/host_dashboard/presentation/host_dashboard_screen.dart';
 import 'package:stayhub/features/host_verification/presentation/host_verification_form_screen.dart';
@@ -50,6 +51,120 @@ class _HomeScreenState extends State<HomeScreen> {
   void dispose() {
     _locationController.dispose();
     super.dispose();
+  }
+
+  String _formatStatusLabel(String? rawStatus) {
+    final tr = AppLocaleController.tr;
+    final status = (rawStatus ?? '').trim().toUpperCase();
+    switch (status) {
+      case 'NOT_SUBMITTED':
+        return tr(
+          'Not Submitted (NOT_SUBMITTED)',
+          'لم يتم رفع بيانات توثيق الهوية بعد (NOT_SUBMITTED)',
+        );
+      case 'PENDING':
+        return tr(
+          'Pending Review (PENDING)',
+          'قيد المراجعة — لم يأتِ رد بعد (PENDING)',
+        );
+      case 'APPROVED':
+        return tr(
+          'Approved / Verified (APPROVED)',
+          'تم توثيق الهوية بنجاح (APPROVED)',
+        );
+      case 'REJECTED':
+        return tr('Rejected (REJECTED)', 'تم رفض طلب التوثيق (REJECTED)');
+      case 'NEEDS_CLARIFICATION':
+        return tr(
+          'Needs Clarification (NEEDS_CLARIFICATION)',
+          'مطلوب توضيح أو تعديل (NEEDS_CLARIFICATION)',
+        );
+      default:
+        return status.isEmpty ? tr('Unknown Status', 'حالة غير محددة') : status;
+    }
+  }
+
+  Color _statusColor(String? rawStatus) {
+    switch ((rawStatus ?? '').trim().toUpperCase()) {
+      case 'APPROVED':
+        return Colors.green.shade700;
+      case 'PENDING':
+        return Colors.orange.shade800;
+      case 'REJECTED':
+        return Colors.red.shade700;
+      case 'NEEDS_CLARIFICATION':
+        return Colors.amber.shade900;
+      case 'NOT_SUBMITTED':
+      default:
+        return Colors.teal.shade700;
+    }
+  }
+
+  Color _statusBgColor(String? rawStatus) {
+    switch ((rawStatus ?? '').trim().toUpperCase()) {
+      case 'APPROVED':
+        return Colors.green.shade50;
+      case 'PENDING':
+        return Colors.orange.shade50;
+      case 'REJECTED':
+        return Colors.red.shade50;
+      case 'NEEDS_CLARIFICATION':
+        return Colors.amber.shade50;
+      case 'NOT_SUBMITTED':
+      default:
+        return Colors.teal.withValues(alpha: 0.08);
+    }
+  }
+
+  IconData _statusIcon(String? rawStatus) {
+    switch ((rawStatus ?? '').trim().toUpperCase()) {
+      case 'APPROVED':
+        return Icons.verified_rounded;
+      case 'PENDING':
+        return Icons.hourglass_top_rounded;
+      case 'REJECTED':
+        return Icons.cancel_outlined;
+      case 'NEEDS_CLARIFICATION':
+        return Icons.info_outline_rounded;
+      case 'NOT_SUBMITTED':
+      default:
+        return Icons.badge_outlined;
+    }
+  }
+
+  Widget _buildVerificationStatusBanner(String? status) {
+    final color = _statusColor(status);
+    final bgColor = _statusBgColor(status);
+    final icon = _statusIcon(status);
+    final label = _formatStatusLabel(status);
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: color, size: 20),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                color: color,
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+                height: 1.35,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<Map<String, dynamic>?> _fetchVerificationStatus({
@@ -182,9 +297,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _showRequireVerificationDialog({String? status, String? note}) {
     final tr = AppLocaleController.tr;
-    final bool isPending = status == 'PENDING';
+    final normalized = (status ?? '').trim().toUpperCase();
+    final bool isPending = normalized == 'PENDING';
     final bool shouldPrefill =
-        status == 'NEEDS_CLARIFICATION' || status == 'REJECTED';
+        normalized == 'NEEDS_CLARIFICATION' || normalized == 'REJECTED';
 
     showDialog(
       context: context,
@@ -202,8 +318,8 @@ class _HomeScreenState extends State<HomeScreen> {
             Expanded(
               child: Text(
                 isPending
-                    ? tr('Verification Pending', 'الهوية قيد المراجعة')
-                    : tr('Verify Your Identity', 'يرجى تثبيت الهوية'),
+                    ? tr('Verification Pending', 'الطلب قيد المراجعة')
+                    : tr('Verify Your Identity', 'حالة توثيق الهوية'),
                 style: const TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
@@ -216,15 +332,22 @@ class _HomeScreenState extends State<HomeScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            _buildVerificationStatusBanner(normalized),
+            const SizedBox(height: 12),
             Text(
               isPending
                   ? tr(
                       'Your identity verification is currently under review.',
-                      'طلب تثبيت الهوية الخاص بك قيد المراجعة حالياً. يمكنك متابعة الحالة أو إرسال البيانات.',
+                      'تم رفع بياناتك والطلب قيد المراجعة حالياً ولم يصدر رد بعد.',
+                    )
+                  : normalized == 'NOT_SUBMITTED'
+                  ? tr(
+                      'You have not submitted identity verification yet. Please verify your identity before listing a property.',
+                      'لم تقم برفع بيانات توثيق الهوية بعد. يرجى تثبيت الهوية أولاً لتتمكن من رفع عقار.',
                     )
                   : tr(
-                      'You need to verify your identity before listing a property.',
-                      'يرجى تثبيت الهوية أولاً لتتمكن من رفع عقار على المنصة.',
+                      'Please complete or update your identity verification to list a property.',
+                      'يرجى إكمال أو تحديث تثبيت الهوية لتتمكن من رفع عقار على المنصة.',
                     ),
               style: TextStyle(color: Colors.grey.shade700, height: 1.4),
             ),
@@ -261,34 +384,23 @@ class _HomeScreenState extends State<HomeScreen> {
               },
               child: Text(tr('View Status', 'عرض حالة الطلب')),
             ),
-          // ✅ الخيار الجديد: الانتقال المباشر لصفحة رفع العقار
-          TextButton.icon(
-            onPressed: () {
-              Navigator.pop(ctx);
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const HostDashboardScreen()),
-              );
-            },
-            style: TextButton.styleFrom(foregroundColor: Colors.teal),
-            icon: const Icon(Icons.add_home_work_outlined, size: 18),
-            label: Text(
-              tr('Continue to Listing', 'المتابعة لرفع العقار'),
-              style: const TextStyle(fontWeight: FontWeight.bold),
+          if (!isPending)
+            ElevatedButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _openVerificationForm(note: note, shouldPrefill: shouldPrefill);
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.teal,
+                foregroundColor: Colors.white,
+              ),
+              icon: const Icon(Icons.verified_user_rounded, size: 18),
+              label: Text(
+                shouldPrefill
+                    ? tr('Resubmit Identity', 'إعادة تثبيت الهوية')
+                    : tr('Verify Identity', 'تثبيت الهوية'),
+              ),
             ),
-          ),
-          ElevatedButton.icon(
-            onPressed: () {
-              Navigator.pop(ctx);
-              _openVerificationForm(note: note, shouldPrefill: shouldPrefill);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.teal,
-              foregroundColor: Colors.white,
-            ),
-            icon: const Icon(Icons.verified_user_rounded, size: 18),
-            label: Text(tr('Verify Identity', 'تثبيت الهوية')),
-          ),
         ],
       ),
     );
@@ -305,7 +417,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
-    if (_isIdentityVerified == null) {
+    if (_verificationStatus == null) {
       await _fetchVerificationStatus(showLoading: true);
     }
 
@@ -315,7 +427,11 @@ class _HomeScreenState extends State<HomeScreen> {
     final firstName = _sessionUser?['firstName']?.toString() ?? '';
     final lastName = _sessionUser?['lastName']?.toString() ?? '';
     final fullName = '$firstName $lastName'.trim();
-    final bool verified = _isIdentityVerified == true;
+    final status = (_verificationStatus ?? 'NOT_SUBMITTED').toUpperCase();
+    final bool verified = _isIdentityVerified == true || status == 'APPROVED';
+    final bool isPending = status == 'PENDING';
+    final bool shouldPrefill =
+        status == 'NEEDS_CLARIFICATION' || status == 'REJECTED';
 
     showDialog(
       context: context,
@@ -380,69 +496,74 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
             ],
-            const SizedBox(height: 14),
-            if (verified)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.green.shade50,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.green.shade300),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.verified_rounded,
-                      color: Colors.green.shade700,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        tr('Identity Verified', 'الهوية مثبته'),
-                        style: TextStyle(
-                          color: Colors.green.shade800,
-                          fontWeight: FontWeight.bold,
+            const SizedBox(height: 12),
+            _buildVerificationStatusBanner(status),
+            if (!verified) ...[
+              const SizedBox(height: 12),
+              if (isPending)
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              PendingScreen(accessToken: _sessionToken),
                         ),
+                      );
+                    },
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.orange.shade800,
+                      side: BorderSide(color: Colors.orange.shade700),
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
                       ),
                     ),
-                  ],
-                ),
-              )
-            else
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    _openVerificationForm(
-                      note: _verificationNote,
-                      shouldPrefill:
-                          _verificationStatus == 'NEEDS_CLARIFICATION' ||
-                          _verificationStatus == 'REJECTED',
-                    );
-                  },
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.teal,
-                    side: const BorderSide(color: Colors.teal),
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
+                    icon: const Icon(Icons.hourglass_top_rounded, size: 18),
+                    label: Text(
+                      tr('View Pending Status', 'متابعة حالة المراجعة'),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
                   ),
-                  icon: const Icon(Icons.verified_user_outlined, size: 18),
-                  label: Text(
-                    tr('Verify Identity', 'إثبات الهوية'),
-                    style: const TextStyle(fontWeight: FontWeight.bold),
+                )
+              else
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _openVerificationForm(
+                        note: _verificationNote,
+                        shouldPrefill: shouldPrefill,
+                      );
+                    },
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.teal,
+                      side: const BorderSide(color: Colors.teal),
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: const Icon(Icons.verified_user_outlined, size: 18),
+                    label: Text(
+                      shouldPrefill
+                          ? tr('Resubmit Identity', 'إعادة إثبات الهوية')
+                          : tr('Verify Identity', 'إثبات الهوية'),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
                   ),
                 ),
-              ),
+            ],
           ],
         ),
         actions: [
           TextButton(
-            onPressed: () {
+            onPressed: () async {
+              await AuthStorage.instance.clear(); // ← السطر الجديد
               setState(() {
                 _sessionToken = null;
                 _sessionUser = null;
@@ -502,7 +623,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ? rejectionReason.trim()
         : null;
 
-    if (canHost || status == 'APPROVED') {
+    if (canHost || status.toUpperCase() == 'APPROVED') {
       Navigator.push(
         context,
         MaterialPageRoute(builder: (_) => const HostDashboardScreen()),
