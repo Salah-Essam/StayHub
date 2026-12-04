@@ -1,18 +1,24 @@
-import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-
-import '../models/host_verification_form_model.dart';
-
-import 'package:dio/dio.dart';
+import 'package:stayhub/features/auth/data/auth_service.dart';
+import 'package:stayhub/features/host_verification/models/host_verification_form_model.dart';
+import 'package:stayhub/features/host_verification/presentation/pending_screen.dart';
 
 class HostVerificationFormScreen extends StatefulWidget {
-  final String?
-  clarificationMessage; // يمرر في حالة طلب التوضيح NEEDS_CLARIFICATION
+  final String? accessToken;
+  final String? clarificationMessage;
+  final bool shouldPrefillFromExisting;
 
-  const HostVerificationFormScreen({super.key, this.clarificationMessage});
+  const HostVerificationFormScreen({
+    super.key,
+    this.accessToken,
+    this.clarificationMessage,
+    this.shouldPrefillFromExisting = false,
+  });
 
   @override
   State<HostVerificationFormScreen> createState() =>
@@ -22,109 +28,225 @@ class HostVerificationFormScreen extends StatefulWidget {
 class _HostVerificationFormScreenState
     extends State<HostVerificationFormScreen> {
   final _formKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
+  final _phoneController = TextEditingController();
   final _model = HostVerificationFormModel();
   final ImagePicker _picker = ImagePicker();
 
-  Future<void> _pickImage(
-    ImageSource source,
-    Function(File) onImageSelected,
-  ) async {
-    final XFile? pickedFile = await _picker.pickImage(
-      source: source,
-      imageQuality: 80, // لضغط حجم الصورة قليلاً لسرعة الرفع
+  Uint8List? _idFrontBytes;
+  Uint8List? _idBackBytes;
+  Uint8List? _selfieBytes;
+
+  String? _existingIdFrontUrl;
+  String? _existingIdBackUrl;
+  String? _existingSelfieUrl;
+  String? _activeNote;
+  bool _isSubmitting = false;
+
+  Dio _buildDio() {
+    final headers = <String, dynamic>{'Accept': 'application/json'};
+    if (widget.accessToken != null && widget.accessToken!.trim().isNotEmpty) {
+      headers['Authorization'] = 'Bearer ${widget.accessToken!.trim()}';
+    }
+
+    return Dio(
+      BaseOptions(
+        baseUrl: AuthService.defaultBaseUrl,
+        connectTimeout: const Duration(seconds: 15),
+        receiveTimeout: const Duration(seconds: 20),
+        headers: headers,
+      ),
     );
-    if (pickedFile != null) {
-      setState(() {
-        onImageSelected(File(pickedFile.path));
-      });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _activeNote = widget.clarificationMessage;
+    if (widget.shouldPrefillFromExisting) {
+      _loadExistingSubmission();
     }
   }
 
-  Future<void> _submitForm() async {
-    if (_formKey.currentState!.validate()) {
-      _formKey.currentState!.save();
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _phoneController.dispose();
+    super.dispose();
+  }
 
-      if (!_model.isValid) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('برجاء رفع جميع الصور المطلوبة قبل الإرسال'),
-            backgroundColor: Colors.red,
-          ),
-        );
-        return;
+  Future<void> _loadExistingSubmission() async {
+    try {
+      final response = await _buildDio().get('/host-verifications/me');
+      final data = response.data is Map<String, dynamic>
+          ? response.data as Map<String, dynamic>
+          : <String, dynamic>{};
+
+      if (!mounted) return;
+      setState(() {
+        if (data['full_name'] != null) {
+          _nameController.text = data['full_name'].toString();
+        }
+        if (data['phone_number'] != null) {
+          _phoneController.text = data['phone_number'].toString();
+        }
+        _existingIdFrontUrl = data['id_front_url']?.toString();
+        _existingIdBackUrl = data['id_back_url']?.toString();
+        _existingSelfieUrl = data['selfie_photo_url']?.toString();
+        if ((_activeNote == null || _activeNote!.isEmpty) &&
+            data['clarification_message'] != null) {
+          _activeNote = data['clarification_message'].toString();
+        }
+      });
+    } catch (_) {
+      // إذا لم يكن هناك طلب سابق أو فشل الجلب، نكمل بشكل طبيعي
+    }
+  }
+
+  Future<void> _pickImage(ImageSource source, {required String slot}) async {
+    final XFile? pickedFile = await _picker.pickImage(
+      source: source,
+      imageQuality: 80,
+    );
+    if (pickedFile == null) return;
+
+    final bytes = await pickedFile.readAsBytes();
+    if (!mounted) return;
+
+    setState(() {
+      if (slot == 'id_front') {
+        _model.idFront = pickedFile;
+        _idFrontBytes = bytes;
+      } else if (slot == 'id_back') {
+        _model.idBack = pickedFile;
+        _idBackBytes = bytes;
+      } else if (slot == 'selfie') {
+        _model.selfiePhoto = pickedFile;
+        _selfieBytes = bytes;
+      }
+    });
+  }
+
+  Future<MultipartFile> _toMultipart(
+    XFile file,
+    Uint8List? bytes,
+    String fallbackName,
+  ) async {
+    final fileName = file.name.isNotEmpty ? file.name : fallbackName;
+    if (kIsWeb || bytes != null) {
+      final dataBytes = bytes ?? await file.readAsBytes();
+      return MultipartFile.fromBytes(dataBytes, filename: fileName);
+    }
+    return MultipartFile.fromFile(file.path, filename: fileName);
+  }
+
+  Future<void> _submitForm() async {
+    if (_isSubmitting) return;
+    if (!_formKey.currentState!.validate()) return;
+
+    _formKey.currentState!.save();
+    _model.fullName = _nameController.text.trim();
+    _model.phoneNumber = _phoneController.text.trim();
+
+    if (!_model.isValid) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('برجاء إدخال البيانات ورفع جميع الصور الثلاث المطلوبة'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
+    setState(() => _isSubmitting = true);
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => const Center(child: CircularProgressIndicator()),
+    );
+
+    try {
+      final formData = FormData.fromMap({
+        'full_name': _model.fullName,
+        'phone_number': _model.phoneNumber,
+        'id_front': await _toMultipart(
+          _model.idFront!,
+          _idFrontBytes,
+          'id_front.jpg',
+        ),
+        'id_back': await _toMultipart(
+          _model.idBack!,
+          _idBackBytes,
+          'id_back.jpg',
+        ),
+        'selfie_photo': await _toMultipart(
+          _model.selfiePhoto!,
+          _selfieBytes,
+          'selfie_photo.jpg',
+        ),
+      });
+
+      final dio = _buildDio();
+      final response = await dio.post('/host-verifications', data: formData);
+
+      // محاولة تشغيل face-match إذا أرجع السيرفر id للطلب وأمكن الإرسال
+      final createdData = response.data is Map<String, dynamic>
+          ? response.data as Map<String, dynamic>
+          : <String, dynamic>{};
+      final verificationId = createdData['id']?.toString();
+      if (verificationId != null && verificationId.isNotEmpty) {
+        try {
+          final faceMatchForm = FormData.fromMap({
+            'id_front': await _toMultipart(
+              _model.idFront!,
+              _idFrontBytes,
+              'id_front.jpg',
+            ),
+            'selfie_photo': await _toMultipart(
+              _model.selfiePhoto!,
+              _selfieBytes,
+              'selfie_photo.jpg',
+            ),
+          });
+          await dio.post(
+            '/host-verifications/$verificationId/face-match',
+            data: faceMatchForm,
+          );
+        } catch (_) {
+          // لا نوقف نجاح إرسال طلب التوثيق إذا كان face-match يُنفذ تلقائياً في الباك إند
+        }
       }
 
-      // إظهار مؤشر التحميل
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (context) => const Center(child: CircularProgressIndicator()),
+      if (!mounted) return;
+      Navigator.pop(context);
+      setState(() => _isSubmitting = false);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('تم إرسال طلب التوثيق بنجاح وهو قيد المراجعة!'),
+          backgroundColor: Colors.green,
+        ),
       );
 
-      try {
-        // 1. تجهيز الـ FormData بالشكل المطابق تماماً للـ API Contract
-        // الأسماء يجب أن تكون snake_case تماماً كما طلب السيرفر: full_name, phone_number, id_front, id_back, selfie_photo[cite: 20]
-        FormData formData = FormData.fromMap({
-          'full_name': _model.fullName.trim(),
-          'phone_number': _model.phoneNumber.trim(),
-          'id_front': await MultipartFile.fromFile(
-            _model.idFront!.path,
-            filename: 'id_front.jpg',
-          ),
-          'id_back': await MultipartFile.fromFile(
-            _model.idBack!.path,
-            filename: 'id_back.jpg',
-          ),
-          'selfie_photo': await MultipartFile.fromFile(
-            _model.selfiePhoto!.path,
-            filename: 'selfie_photo.jpg',
-          ),
-        });
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => PendingScreen(accessToken: widget.accessToken),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      Navigator.pop(context);
+      setState(() => _isSubmitting = false);
 
-        // 2. إعداد الـ Dio مع الـ Base URL والـ Port الذي يطلبه صديقك
-        // استبدل الـ IP أو الـ Port بالرابط الذي سيمنحه لك صديقك (مثلاً: http://192.168.1.15:8080)
-        final dio = Dio(
-          BaseOptions(
-            baseUrl: 'http://192.168.1.7:8081', // <--- هنا تضع الرابط والـ Port الخاص بصديقك
-            headers: {
-              'Authorization':
-                  'Bearer YOUR_USER_TOKEN_HERE', // توكن المستخدم المسجل
-              // ملاحظة هامة: لا تقم بتحديد Content-Type هنا، دع المتصفح أو Dio يحدد الـ multipart boundary تلقائياً[cite: 3]
-            },
-          ),
-        );
+      final errorMsg = AuthService.parseErrorMessage(
+        e,
+        fallback: 'حدث خطأ أثناء إرسال طلب التوثيق.',
+      );
 
-        // 3. إرسال الطلب عبر POST /host-verifications[cite: 20]
-        final response = await dio.post('/host-verifications', data: formData);
-
-        if (mounted) {
-          Navigator.pop(context); // إغلاق التحميل
-
-          if (response.statusCode == 201) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('تم إرسال طلب التوثيق بنجاح وهو قيد المراجعة!'),
-                backgroundColor: Colors.green,
-              ),
-            );
-            // الانتقال للشاشة التالية أو الرجوع للخلف
-            Navigator.pop(context);
-          }
-        }
-      } catch (e) {
-        if (mounted) {
-          Navigator.pop(context); // إغلاق التحميل
-
-          String errorMsg = 'حدث خطأ أثناء الإرسال';
-          if (e is DioException && e.response != null) {
-            errorMsg = 'خطأ من السيرفر: ${e.response?.data.toString()}';
-          }
-
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(errorMsg), backgroundColor: Colors.red),
-          );
-        }
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(errorMsg), backgroundColor: Colors.red.shade700),
+      );
     }
   }
 
@@ -139,13 +261,12 @@ class _HostVerificationFormScreenState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // عرض رسالة التوضيح إذا كان الطلب يحتاج تعديلات
-              if (widget.clarificationMessage != null) ...[
+              if (_activeNote != null && _activeNote!.trim().isNotEmpty) ...[
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: Colors.amber.shade100,
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: Colors.amber.shade700),
                   ),
                   child: Row(
@@ -154,7 +275,7 @@ class _HostVerificationFormScreenState
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          widget.clarificationMessage!,
+                          _activeNote!,
                           style: const TextStyle(fontWeight: FontWeight.w500),
                         ),
                       ),
@@ -163,15 +284,13 @@ class _HostVerificationFormScreenState
                 ),
                 const SizedBox(height: 16),
               ],
-
               const Text(
                 'البيانات الشخصية',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 12),
-
-              // حقل الاسم الكامل
               TextFormField(
+                controller: _nameController,
                 decoration: const InputDecoration(
                   labelText: 'الاسم بالكامل (مطابق للهوية)',
                   border: OutlineInputBorder(),
@@ -181,17 +300,15 @@ class _HostVerificationFormScreenState
                   if (value == null || value.trim().isEmpty) {
                     return 'برجاء إدخال الاسم بالكامل';
                   }
-                  if (value.length > 150) {
+                  if (value.trim().length > 150) {
                     return 'الاسم يجب ألا يتجاوز 150 حرفاً';
                   }
                   return null;
                 },
-                onSaved: (value) => _model.fullName = value ?? '',
               ),
               const SizedBox(height: 12),
-
-              // حقل رقم الهاتف
               TextFormField(
+                controller: _phoneController,
                 keyboardType: TextInputType.phone,
                 decoration: const InputDecoration(
                   labelText: 'رقم الهاتف',
@@ -202,66 +319,64 @@ class _HostVerificationFormScreenState
                   if (value == null || value.trim().isEmpty) {
                     return 'برجاء إدخال رقم الهاتف';
                   }
+                  if (value.trim().length > 30) {
+                    return 'رقم الهاتف يجب ألا يتجاوز 30 حرفاً';
+                  }
                   return null;
                 },
-                onSaved: (value) => _model.phoneNumber = value ?? '',
               ),
               const SizedBox(height: 24),
-
               const Text(
-                'رفع المستندات الرسمية',
+                'رفع المستندات الرسمية (يجب رفع الصور الثلاث)',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 12),
-
-              // اختيار صورة وجه البطاقة
               _ImageUploadCard(
                 title: 'وجه البطاقة الشخصية (ID Front)',
-                imageFile: _model.idFront,
-                onTap: () => _pickImage(
-                  ImageSource.gallery,
-                  (file) => _model.idFront = file,
-                ),
+                selectedFile: _model.idFront,
+                previewBytes: _idFrontBytes,
+                existingUrl: _existingIdFrontUrl,
+                onTap: () => _pickImage(ImageSource.gallery, slot: 'id_front'),
               ),
               const SizedBox(height: 12),
-
-              // اختيار صورة ظهر البطاقة
               _ImageUploadCard(
                 title: 'ظهر البطاقة الشخصية (ID Back)',
-                imageFile: _model.idBack,
-                onTap: () => _pickImage(
-                  ImageSource.gallery,
-                  (file) => _model.idBack = file,
-                ),
+                selectedFile: _model.idBack,
+                previewBytes: _idBackBytes,
+                existingUrl: _existingIdBackUrl,
+                onTap: () => _pickImage(ImageSource.gallery, slot: 'id_back'),
               ),
               const SizedBox(height: 12),
-
-              // التقاط صورة سيلفي من الكاميرا مباشرة
               _ImageUploadCard(
                 title: 'صورة شخصية حية (Selfie)',
-                imageFile: _model.selfiePhoto,
+                selectedFile: _model.selfiePhoto,
+                previewBytes: _selfieBytes,
+                existingUrl: _existingSelfieUrl,
                 icon: Icons.camera_alt,
                 onTap: () => _pickImage(
-                  ImageSource.camera,
-                  (file) => _model.selfiePhoto = file,
+                  kIsWeb ? ImageSource.gallery : ImageSource.camera,
+                  slot: 'selfie',
                 ),
               ),
               const SizedBox(height: 24),
-
-              // زر الإرسال
               SizedBox(
                 width: double.infinity,
                 height: 50,
                 child: ElevatedButton(
-                  onPressed: _submitForm,
+                  onPressed: _isSubmitting ? null : _submitForm,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: Theme.of(context).primaryColor,
+                    backgroundColor: Colors.teal,
                     foregroundColor: Colors.white,
                   ),
-                  child: const Text(
-                    'إرسال طلب التوثيق',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                  ),
+                  child: _isSubmitting
+                      ? const CircularProgressIndicator(color: Colors.white)
+                      : const Text(
+                          'إرسال طلب التوثيق',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                 ),
               ),
             ],
@@ -272,53 +387,69 @@ class _HostVerificationFormScreenState
   }
 }
 
-// كارت مخصص لاختيار وعرض المعاينة للصور
 class _ImageUploadCard extends StatelessWidget {
   final String title;
-  final File? imageFile;
-  final Uint8List? imageBytes; // أضفنا هذه لدعم الويب إذا احتجت لحفظ الـ bytes
+  final XFile? selectedFile;
+  final Uint8List? previewBytes;
+  final String? existingUrl;
   final IconData icon;
   final VoidCallback onTap;
 
   const _ImageUploadCard({
     required this.title,
-    this.imageFile,
-    this.imageBytes,
+    this.selectedFile,
+    this.previewBytes,
+    this.existingUrl,
     this.icon = Icons.photo_library,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
+    final hasNewImage = selectedFile != null || previewBytes != null;
+
+    Widget? imageWidget;
+    if (previewBytes != null) {
+      imageWidget = Image.memory(
+        previewBytes!,
+        fit: BoxFit.cover,
+        width: double.infinity,
+      );
+    } else if (selectedFile != null && kIsWeb) {
+      imageWidget = Image.network(
+        selectedFile!.path,
+        fit: BoxFit.cover,
+        width: double.infinity,
+      );
+    } else if (existingUrl != null && existingUrl!.isNotEmpty) {
+      imageWidget = Image.network(
+        existingUrl!,
+        fit: BoxFit.cover,
+        width: double.infinity,
+        errorBuilder: (_, __, ___) => const Center(
+          child: Text('تعذر معاينة الصورة السابقة — يرجى رفع صورة جديدة'),
+        ),
+      );
+    }
+
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: Container(
-        height: 120,
+        height: 125,
         width: double.infinity,
         decoration: BoxDecoration(
           border: Border.all(
-            color: imageFile != null ? Colors.green : Colors.grey.shade400,
-            width: imageFile != null ? 2 : 1,
+            color: hasNewImage ? Colors.green : Colors.grey.shade400,
+            width: hasNewImage ? 2 : 1,
           ),
           borderRadius: BorderRadius.circular(8),
           color: Colors.grey.shade50,
         ),
-        child: imageFile != null
+        child: imageWidget != null
             ? ClipRRect(
                 borderRadius: BorderRadius.circular(8),
-                // الحل الجذري هنا للتعامل مع الويب والهاتف:
-                child: kIsWeb
-                    ? Image.network(
-                        imageFile!.path, // على الويب، image_picker يعطينا Blob URL يمكن فتحه بـ Image.network
-                        fit: BoxFit.cover,
-                        width: double.infinity,
-                      )
-                    : Image.file(
-                        imageFile!,
-                        fit: BoxFit.cover,
-                        width: double.infinity,
-                      ),
+                child: imageWidget,
               )
             : Column(
                 mainAxisAlignment: MainAxisAlignment.center,

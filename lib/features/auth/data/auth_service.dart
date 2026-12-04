@@ -30,7 +30,7 @@ class AuthTokens {
 
 class AuthService {
   // عدّل الـ baseUrl حسب الرابط والـ Port الحقيقي لخدمة Identity Service
-  static const String defaultBaseUrl = 'http://192.168.1.7:8081';
+  static const String defaultBaseUrl = 'http://localhost:8081';
 
   final Dio _dio;
   String? _accessToken;
@@ -44,7 +44,10 @@ class AuthService {
               baseUrl: baseUrl,
               connectTimeout: const Duration(seconds: 10),
               receiveTimeout: const Duration(seconds: 10),
-              headers: {'Content-Type': 'application/json'},
+              headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+              },
             ),
           );
 
@@ -55,7 +58,7 @@ class AuthService {
     _accessToken = tokens.accessToken;
     _refreshToken = tokens.refreshToken;
     _dio.options.headers['Authorization'] =
-        '${tokens.tokenType} ${tokens.accessToken}';
+        '${tokens.tokenType}${tokens.accessToken}';
   }
 
   /// POST auth/register -> 201
@@ -66,7 +69,7 @@ class AuthService {
     required String lastName,
   }) async {
     final response = await _dio.post(
-      'auth/register',
+      '/auth/register',
       data: {
         'email': email.trim(),
         'password': password,
@@ -86,7 +89,7 @@ class AuthService {
     required String password,
   }) async {
     final response = await _dio.post(
-      'auth/login',
+      '/auth/login',
       data: {'email': email.trim(), 'password': password},
     );
 
@@ -102,7 +105,7 @@ class AuthService {
     }
 
     final response = await _dio.post(
-      'auth/refresh',
+      '/auth/refresh',
       data: {'refreshToken': _refreshToken},
     );
 
@@ -111,30 +114,108 @@ class AuthService {
     final tokenType = (data['tokenType'] as String?) ?? 'Bearer';
 
     _accessToken = newAccess;
-    _dio.options.headers['Authorization'] = '$tokenType $newAccess';
+    _dio.options.headers['Authorization'] = '$tokenType$newAccess';
     return newAccess;
   }
 
-  /// استخراج رسالة الخطأ من GlobalExceptionHandler أو أخطاء Validation
+  /// استخراج رسالة الخطأ من GlobalExceptionHandler أو أخطاء Spring Validation أو أخطاء الشبكة
   static String parseErrorMessage(
     Object error, {
-    String fallback = 'Request failed',
+    String fallback = 'حدث خطأ غير متوقع، حاول مرة أخرى',
   }) {
     if (error is DioException) {
+      // 1. أخطاء الاتصال والشبكة قبل وصول رد من السيرفر
+      switch (error.type) {
+        case DioExceptionType.connectionTimeout:
+        case DioExceptionType.sendTimeout:
+        case DioExceptionType.receiveTimeout:
+          return 'انتهت مهلة الاتصال بالسيرفر، تأكد من تشغيل الباك إند واتصالك بالشبكة.';
+        case DioExceptionType.connectionError:
+          return 'تعذر الاتصال بالسيرفر (${error.requestOptions.baseUrl}). تأكد من أن السيرفر يعمل وأن الرابط صحيح.';
+        case DioExceptionType.cancel:
+          return 'تم إلغاء الطلب.';
+        default:
+          break;
+      }
+
+      final statusCode = error.response?.statusCode;
       final data = error.response?.data;
-      if (data is Map<String, dynamic> && data['message'] != null) {
-        return data['message'].toString();
+
+      // 2. استخراج الرسالة إذا كان الرد بصيغة JSON Map
+      if (data is Map<String, dynamic>) {
+        // أ) أخطاء Spring Bean Validation الافتراضية (@Valid -> MethodArgumentNotValidException)
+        if (data['errors'] is List && (data['errors'] as List).isNotEmpty) {
+          final errorsList = data['errors'] as List;
+          final messages = errorsList
+              .map((item) {
+                if (item is Map && item['defaultMessage'] != null) {
+                  final field = item['field'] != null
+                      ? '${item['field']}: '
+                      : '';
+                  return '$field${item['defaultMessage']}';
+                }
+                return item.toString();
+              })
+              .where((msg) => msg.trim().isNotEmpty)
+              .toList();
+
+          if (messages.isNotEmpty) {
+            return messages.join('\n');
+          }
+        }
+
+        // ب) حقل message القادم من GlobalExceptionHandler (ApiError)
+        if (data['message'] != null &&
+            data['message'].toString().trim().isNotEmpty &&
+            data['message'].toString() != 'Validation failed') {
+          return data['message'].toString();
+        }
+
+        // ج) حقول بديلة مثل detail أو error
+        if (data['detail'] != null &&
+            data['detail'].toString().trim().isNotEmpty) {
+          return data['detail'].toString();
+        }
+        if (data['error'] != null &&
+            data['error'].toString().trim().isNotEmpty) {
+          return statusCode != null
+              ? '($statusCode)${data['error']}'
+              : data['error'].toString();
+        }
       }
-      if (error.response?.statusCode == 401) {
-        return 'Wrong email or password';
+
+      // 3. إذا رجع السيرفر نصاً مباشراً (String)
+      if (data is String && data.trim().isNotEmpty) {
+        return data.trim();
       }
-      if (error.response?.statusCode == 409) {
-        return 'Email already registered';
+
+      // 4. رسائل افتراضية واضحة حسب كود الحالة HTTP
+      if (statusCode == 400) {
+        return 'البيانات المدخلة غير صحيحة (400 Bad Request).';
       }
-      if (error.message != null && error.message!.isNotEmpty) {
+      if (statusCode == 401) {
+        return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
+      }
+      if (statusCode == 403) {
+        return 'غير مصرح لك بتنفيذ هذه العملية (403 Forbidden).';
+      }
+      if (statusCode == 404) {
+        return 'المسار المطلوب غير موجود على السيرفر (404 Not Found).';
+      }
+      if (statusCode == 409) {
+        return 'هذا البريد الإلكتروني مسجل بالفعل.';
+      }
+      if (statusCode != null && statusCode >= 500) {
+        return 'حدث خطأ داخلي في السيرفر ($statusCode).';
+      }
+
+      if (error.message != null && error.message!.trim().isNotEmpty) {
         return error.message!;
       }
     }
-    return fallback;
+
+    return error.toString().replaceFirst('Exception: ', '').trim().isNotEmpty
+        ? error.toString().replaceFirst('Exception: ', '').trim()
+        : fallback;
   }
 }

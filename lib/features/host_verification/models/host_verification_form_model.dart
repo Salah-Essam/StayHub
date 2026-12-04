@@ -1,11 +1,11 @@
-import 'dart:io';
+import 'package:image_picker/image_picker.dart';
 
 class HostVerificationFormModel {
   String fullName;
   String phoneNumber;
-  File? idFront;
-  File? idBack;
-  File? selfiePhoto;
+  XFile? idFront;
+  XFile? idBack;
+  XFile? selfiePhoto;
 
   HostVerificationFormModel({
     this.fullName = '',
@@ -17,7 +17,9 @@ class HostVerificationFormModel {
 
   bool get isValid =>
       fullName.trim().isNotEmpty &&
+      fullName.trim().length <= 150 &&
       phoneNumber.trim().isNotEmpty &&
+      phoneNumber.trim().length <= 30 &&
       idFront != null &&
       idBack != null &&
       selfiePhoto != null;

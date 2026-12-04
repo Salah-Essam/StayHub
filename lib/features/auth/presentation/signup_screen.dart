@@ -17,6 +17,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
   bool _isPasswordVisible = false;
   bool _isLoading = false;
+  String? _errorMessage;
 
   @override
   void dispose() {
@@ -27,6 +28,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
   }
 
   Future<void> _handleSignUp() async {
+    setState(() => _errorMessage = null);
+
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
@@ -48,24 +51,34 @@ class _SignUpScreenState extends State<SignUpScreen> {
       if (!mounted) return;
       setState(() => _isLoading = false);
 
+      ScaffoldMessenger.of(context).clearSnackBars();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Account created successfully!'),
+          content: Text('تم إنشاء الحساب بنجاح!'),
           backgroundColor: Colors.green,
         ),
       );
       Navigator.pop(context);
     } catch (e) {
       if (!mounted) return;
-      setState(() => _isLoading = false);
-
       final msg = AuthService.parseErrorMessage(
         e,
-        fallback: 'Sign up failed. Please try again.',
+        fallback: 'فشل إنشاء الحساب. برجاء المحاولة مرة أخرى.',
       );
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(msg), backgroundColor: Colors.red));
+
+      setState(() {
+        _isLoading = false;
+        _errorMessage = msg;
+      });
+
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(msg),
+          backgroundColor: Colors.red.shade700,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
   }
 
@@ -108,13 +121,53 @@ class _SignUpScreenState extends State<SignUpScreen> {
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
                   ),
-                  const SizedBox(height: 32),
+                  const SizedBox(height: 24),
+
+                  // صندوق إظهار رسالة الخطأ القادمة من السيرفر بوضوح
+                  if (_errorMessage != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade50,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.red.shade300),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.error_outline,
+                            color: Colors.red.shade700,
+                            size: 22,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              _errorMessage!,
+                              style: TextStyle(
+                                color: Colors.red.shade900,
+                                fontSize: 13.5,
+                                height: 1.4,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
 
                   // حقل الاسم الكامل
                   TextFormField(
                     controller: _nameController,
+                    onChanged: (_) {
+                      if (_errorMessage != null) {
+                        setState(() => _errorMessage = null);
+                      }
+                    },
                     decoration: InputDecoration(
                       labelText: 'الاسم بالكامل',
+                      hintText: 'مثال: أحمد محمد',
                       prefixIcon: const Icon(Icons.person_outline),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
@@ -123,6 +176,16 @@ class _SignUpScreenState extends State<SignUpScreen> {
                     validator: (value) {
                       if (value == null || value.trim().isEmpty) {
                         return 'برجاء إدخال الاسم بالكامل';
+                      }
+                      final parts = value.trim().split(RegExp(r'\s+'));
+                      if (parts.first.length < 2 || parts.first.length > 50) {
+                        return 'الاسم الأول يجب أن يكون بين 2 و 50 حرفاً';
+                      }
+                      if (parts.length > 1) {
+                        final last = parts.sublist(1).join(' ');
+                        if (last.length < 2 || last.length > 50) {
+                          return 'اسم العائلة يجب أن يكون بين 2 و 50 حرفاً';
+                        }
                       }
                       return null;
                     },
@@ -133,6 +196,11 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   TextFormField(
                     controller: _emailController,
                     keyboardType: TextInputType.emailAddress,
+                    onChanged: (_) {
+                      if (_errorMessage != null) {
+                        setState(() => _errorMessage = null);
+                      }
+                    },
                     decoration: InputDecoration(
                       labelText: 'البريد الإلكتروني',
                       hintText: 'example@domain.com',
@@ -145,8 +213,11 @@ class _SignUpScreenState extends State<SignUpScreen> {
                       if (value == null || value.trim().isEmpty) {
                         return 'برجاء إدخال البريد الإلكتروني';
                       }
+                      if (value.trim().length > 255) {
+                        return 'البريد الإلكتروني يجب ألا يتجاوز 255 حرفاً';
+                      }
                       if (!RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$')
-                          .hasMatch(value)) {
+                          .hasMatch(value.trim())) {
                         return 'برجاء إدخال بريد إلكتروني صحيح';
                       }
                       return null;
@@ -158,6 +229,11 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   TextFormField(
                     controller: _passwordController,
                     obscureText: !_isPasswordVisible,
+                    onChanged: (_) {
+                      if (_errorMessage != null) {
+                        setState(() => _errorMessage = null);
+                      }
+                    },
                     decoration: InputDecoration(
                       labelText: 'كلمة المرور',
                       prefixIcon: const Icon(Icons.lock_outline),
@@ -181,8 +257,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
                       if (value == null || value.trim().isEmpty) {
                         return 'برجاء إدخال كلمة المرور';
                       }
-                      if (value.length < 6) {
-                        return 'كلمة المرور يجب ألا تقل عن 6 أحرف';
+                      if (value.length < 8 || value.length > 64) {
+                        return 'كلمة المرور يجب أن تكون بين 8 و 64 حرفاً';
                       }
                       return null;
                     },

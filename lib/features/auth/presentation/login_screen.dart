@@ -15,8 +15,10 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final AuthService _authService = AuthService();
+
   bool _isPasswordVisible = false;
   bool _isLoading = false;
+  String? _errorMessage;
 
   @override
   void dispose() {
@@ -26,6 +28,8 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _handleLogin() async {
+    setState(() => _errorMessage = null);
+
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
@@ -40,28 +44,44 @@ class _LoginScreenState extends State<LoginScreen> {
       setState(() => _isLoading = false);
 
       // TODO: احفظ tokens.accessToken و tokens.refreshToken في FlutterSecureStorage
+      ScaffoldMessenger.of(context).clearSnackBars();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Logged in successfully!'),
+          content: Text('تم تسجيل الدخول بنجاح!'),
           backgroundColor: Colors.green,
         ),
       );
 
       Navigator.pushReplacement(
         context,
-        MaterialPageRoute(builder: (_) => const HomeScreen()),
+        MaterialPageRoute(
+          builder: (_) => HomeScreen(
+            accessToken: tokens.accessToken,
+            currentUser: tokens.user,
+          ),
+        ),
       );
     } catch (e) {
       if (!mounted) return;
-      setState(() => _isLoading = false);
-
       final msg = AuthService.parseErrorMessage(
         e,
-        fallback: 'Login failed. Please check your credentials.',
+        fallback:
+            'فشل تسجيل الدخول. برجاء التأكد من البيانات والمحاولة مرة أخرى.',
       );
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(msg), backgroundColor: Colors.red));
+
+      setState(() {
+        _isLoading = false;
+        _errorMessage = msg;
+      });
+
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(msg),
+          backgroundColor: Colors.red.shade700,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
   }
 
@@ -99,12 +119,51 @@ class _LoginScreenState extends State<LoginScreen> {
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
                   ),
-                  const SizedBox(height: 40),
+                  const SizedBox(height: 24),
+
+                  // صندوق إظهار رسالة الخطأ القادمة من السيرفر بوضوح
+                  if (_errorMessage != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade50,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.red.shade300),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.error_outline,
+                            color: Colors.red.shade700,
+                            size: 22,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              _errorMessage!,
+                              style: TextStyle(
+                                color: Colors.red.shade900,
+                                fontSize: 13.5,
+                                height: 1.4,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
 
                   // حقل البريد الإلكتروني
                   TextFormField(
                     controller: _emailController,
                     keyboardType: TextInputType.emailAddress,
+                    onChanged: (_) {
+                      if (_errorMessage != null) {
+                        setState(() => _errorMessage = null);
+                      }
+                    },
                     decoration: InputDecoration(
                       labelText: 'البريد الإلكتروني',
                       hintText: 'example@domain.com',
@@ -118,7 +177,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         return 'برجاء إدخال البريد الإلكتروني';
                       }
                       if (!RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$')
-                          .hasMatch(value)) {
+                          .hasMatch(value.trim())) {
                         return 'برجاء إدخال بريد إلكتروني صحيح';
                       }
                       return null;
@@ -130,6 +189,11 @@ class _LoginScreenState extends State<LoginScreen> {
                   TextFormField(
                     controller: _passwordController,
                     obscureText: !_isPasswordVisible,
+                    onChanged: (_) {
+                      if (_errorMessage != null) {
+                        setState(() => _errorMessage = null);
+                      }
+                    },
                     decoration: InputDecoration(
                       labelText: 'كلمة المرور',
                       prefixIcon: const Icon(Icons.lock_outline),
@@ -153,8 +217,8 @@ class _LoginScreenState extends State<LoginScreen> {
                       if (value == null || value.trim().isEmpty) {
                         return 'برجاء إدخال كلمة المرور';
                       }
-                      if (value.length < 6) {
-                        return 'كلمة المرور يجب أن لا تقل عن 6 أحرف';
+                      if (value.length < 8) {
+                        return 'كلمة المرور يجب أن لا تقل عن 8 أحرف';
                       }
                       return null;
                     },

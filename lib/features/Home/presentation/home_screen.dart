@@ -1,15 +1,21 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:stayhub/core/localization/app_locale.dart';
 import 'package:stayhub/features/admin/presentation/admin_panel_screen.dart';
 import 'package:stayhub/features/ai_chatbot/presentation/ai_chatbot_widget.dart';
+import 'package:stayhub/features/auth/data/auth_service.dart';
 import 'package:stayhub/features/auth/presentation/login_screen.dart';
 import 'package:stayhub/features/host_dashboard/presentation/host_dashboard_screen.dart';
 import 'package:stayhub/features/host_verification/presentation/host_verification_form_screen.dart';
+import 'package:stayhub/features/host_verification/presentation/pending_screen.dart';
 import 'package:stayhub/features/listings/presentation/property_details_screen.dart';
 import 'package:stayhub/features/listings/presentation/search_results_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  final String? accessToken;
+  final Map<String, dynamic>? currentUser;
+
+  const HomeScreen({super.key, this.accessToken, this.currentUser});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -19,42 +25,492 @@ class _HomeScreenState extends State<HomeScreen> {
   final _locationController = TextEditingController();
   bool _altDates = false;
   int _guestsCount = 2;
+  bool _isCheckingHostStatus = false;
 
-  void _handleSwitchToHosting(BuildContext context) {
+  String? _sessionToken;
+  Map<String, dynamic>? _sessionUser;
+  bool? _isIdentityVerified;
+  String? _verificationStatus;
+  String? _verificationNote;
+
+  bool get _isLoggedIn =>
+      _sessionToken != null && _sessionToken!.trim().isNotEmpty;
+
+  @override
+  void initState() {
+    super.initState();
+    _sessionToken = widget.accessToken;
+    _sessionUser = widget.currentUser;
+    if (_isLoggedIn) {
+      _refreshVerificationStatus(silent: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _locationController.dispose();
+    super.dispose();
+  }
+
+  Future<Map<String, dynamic>?> _fetchVerificationStatus({
+    bool showLoading = false,
+  }) async {
+    if (!_isLoggedIn) return null;
+
+    if (showLoading) {
+      setState(() => _isCheckingHostStatus = true);
+    }
+
+    try {
+      final dio = Dio(
+        BaseOptions(
+          baseUrl: AuthService.defaultBaseUrl,
+          connectTimeout: const Duration(seconds: 10),
+          receiveTimeout: const Duration(seconds: 10),
+          headers: {
+            'Authorization': 'Bearer $_sessionToken',
+            'Accept': 'application/json',
+          },
+        ),
+      );
+
+      final response = await dio.get('/host-verifications/me/status');
+      final data = response.data is Map<String, dynamic>
+          ? response.data as Map<String, dynamic>
+          : <String, dynamic>{};
+
+      final bool canHost = data['canHost'] == true;
+      final String status = (data['verificationStatus'] ?? '').toString();
+      final String? clarification = data['clarificationMessage']?.toString();
+      final String? rejection = data['rejectionReason']?.toString();
+      final note = (clarification != null && clarification.trim().isNotEmpty)
+          ? clarification.trim()
+          : (rejection != null && rejection.trim().isNotEmpty)
+          ? rejection.trim()
+          : null;
+
+      if (mounted) {
+        setState(() {
+          _isIdentityVerified = canHost || status == 'APPROVED';
+          _verificationStatus = status;
+          _verificationNote = note;
+          if (showLoading) _isCheckingHostStatus = false;
+        });
+      }
+
+      return data;
+    } catch (e) {
+      if (mounted) {
+        if (showLoading) setState(() => _isCheckingHostStatus = false);
+        if (!showLoading) {
+          final errMsg = AuthService.parseErrorMessage(
+            e,
+            fallback: 'تعذر التحقق من حالة الحساب حالياً.',
+          );
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(errMsg),
+              backgroundColor: Colors.red.shade700,
+            ),
+          );
+        }
+      }
+      return null;
+    }
+  }
+
+  Future<void> _refreshVerificationStatus({bool silent = false}) async {
+    await _fetchVerificationStatus(showLoading: !silent);
+  }
+
+  void _openVerificationForm({String? note, bool shouldPrefill = false}) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => HostVerificationFormScreen(
+          accessToken: _sessionToken,
+          clarificationMessage: note,
+          shouldPrefillFromExisting: shouldPrefill,
+        ),
+      ),
+    ).then((_) {
+      if (_isLoggedIn) {
+        _refreshVerificationStatus(silent: true);
+      }
+    });
+  }
+
+  void _showRequireLoginDialog(String actionDescription) {
     final tr = AppLocaleController.tr;
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(tr('Host Mode (Wireframe Navigation)', 'وضع المضيف (تنقل تجريبي)')),
-        content: Text(tr('Choose host verification state to simulate:', 'اختر الحالة لمحاكاة الانتقال:')),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(
+          tr('Sign In Required', 'سجل دخول أولاً'),
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+        content: Text(
+          tr(
+            'Please sign in to continue with $actionDescription.',
+            'برجاء تسجيل الدخول أولاً حتى تتمكن من $actionDescription.',
+          ),
+        ),
         actions: [
           TextButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const HostVerificationFormScreen(),
-                ),
-              );
-            },
-            child: Text(tr('Unverified -> KYC Screen', 'غير موثق -> صفحة KYC')),
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(tr('Cancel', 'إلغاء')),
           ),
           ElevatedButton(
             onPressed: () {
               Navigator.pop(ctx);
               Navigator.push(
                 context,
-                MaterialPageRoute(
-                  builder: (_) => const HostDashboardScreen(),
-                ),
+                MaterialPageRoute(builder: (_) => const LoginScreen()),
               );
             },
-            child: Text(tr('Verified -> Host Dashboard', 'موثق -> لوحة تحكم المضيف')),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.teal,
+              foregroundColor: Colors.white,
+            ),
+            child: Text(tr('Login', 'تسجيل الدخول')),
           ),
         ],
       ),
     );
+  }
+
+  void _showRequireVerificationDialog({String? status, String? note}) {
+    final tr = AppLocaleController.tr;
+    final bool isPending = status == 'PENDING';
+    final bool shouldPrefill =
+        status == 'NEEDS_CLARIFICATION' || status == 'REJECTED';
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Icon(
+              isPending
+                  ? Icons.hourglass_top_rounded
+                  : Icons.verified_user_outlined,
+              color: isPending ? Colors.orange : Colors.teal,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                isPending
+                    ? tr('Verification Pending', 'الهوية قيد المراجعة')
+                    : tr('Verify Your Identity', 'يرجى تثبيت الهوية'),
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              isPending
+                  ? tr(
+                      'Your identity verification is currently under review.',
+                      'طلب تثبيت الهوية الخاص بك قيد المراجعة حالياً. يمكنك متابعة الحالة أو إرسال البيانات.',
+                    )
+                  : tr(
+                      'You need to verify your identity before listing a property.',
+                      'يرجى تثبيت الهوية أولاً لتتمكن من رفع عقار على المنصة.',
+                    ),
+              style: TextStyle(color: Colors.grey.shade700, height: 1.4),
+            ),
+            if (note != null && note.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.amber.shade50,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.amber.shade300),
+                ),
+                child: Text(note, style: const TextStyle(fontSize: 13)),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(tr('Cancel', 'إلغاء')),
+          ),
+          if (isPending)
+            TextButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => PendingScreen(accessToken: _sessionToken),
+                  ),
+                );
+              },
+              child: Text(tr('View Status', 'عرض حالة الطلب')),
+            ),
+          // ✅ الخيار الجديد: الانتقال المباشر لصفحة رفع العقار
+          TextButton.icon(
+            onPressed: () {
+              Navigator.pop(ctx);
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const HostDashboardScreen()),
+              );
+            },
+            style: TextButton.styleFrom(foregroundColor: Colors.teal),
+            icon: const Icon(Icons.add_home_work_outlined, size: 18),
+            label: Text(
+              tr('Continue to Listing', 'المتابعة لرفع العقار'),
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+          ElevatedButton.icon(
+            onPressed: () {
+              Navigator.pop(ctx);
+              _openVerificationForm(note: note, shouldPrefill: shouldPrefill);
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.teal,
+              foregroundColor: Colors.white,
+            ),
+            icon: const Icon(Icons.verified_user_rounded, size: 18),
+            label: Text(tr('Verify Identity', 'تثبيت الهوية')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _onUserIconPressed() async {
+    final tr = AppLocaleController.tr;
+
+    if (!_isLoggedIn) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const LoginScreen()),
+      );
+      return;
+    }
+
+    if (_isIdentityVerified == null) {
+      await _fetchVerificationStatus(showLoading: true);
+    }
+
+    if (!mounted) return;
+
+    final email = _sessionUser?['email']?.toString();
+    final firstName = _sessionUser?['firstName']?.toString() ?? '';
+    final lastName = _sessionUser?['lastName']?.toString() ?? '';
+    final fullName = '$firstName $lastName'.trim();
+    final bool verified = _isIdentityVerified == true;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            const CircleAvatar(
+              backgroundColor: Colors.teal,
+              foregroundColor: Colors.white,
+              child: Icon(Icons.person),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                tr('Signed In', 'أنت مسجل دخول بالفعل'),
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              tr(
+                'You are currently logged in. A dedicated profile page is not available yet.',
+                'حسابك مسجل دخول حالياً في StayHub (لا توجد صفحة ملف شخصي مستقلة حتى الآن).',
+              ),
+              style: TextStyle(color: Colors.grey.shade700, height: 1.4),
+            ),
+            if (fullName.isNotEmpty || (email != null && email.isNotEmpty)) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.teal.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (fullName.isNotEmpty)
+                      Text(
+                        fullName,
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    if (email != null && email.isNotEmpty)
+                      Text(
+                        email,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: Colors.grey.shade700,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            if (verified)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.green.shade50,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.green.shade300),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.verified_rounded,
+                      color: Colors.green.shade700,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        tr('Identity Verified', 'الهوية مثبته'),
+                        style: TextStyle(
+                          color: Colors.green.shade800,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _openVerificationForm(
+                      note: _verificationNote,
+                      shouldPrefill:
+                          _verificationStatus == 'NEEDS_CLARIFICATION' ||
+                          _verificationStatus == 'REJECTED',
+                    );
+                  },
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.teal,
+                    side: const BorderSide(color: Colors.teal),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  icon: const Icon(Icons.verified_user_outlined, size: 18),
+                  label: Text(
+                    tr('Verify Identity', 'إثبات الهوية'),
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              setState(() {
+                _sessionToken = null;
+                _sessionUser = null;
+                _isIdentityVerified = null;
+                _verificationStatus = null;
+                _verificationNote = null;
+              });
+              Navigator.pop(ctx);
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    tr('Logged out', 'تم تسجيل الخروج من الجلسة الحالية'),
+                  ),
+                ),
+              );
+            },
+            child: Text(
+              tr('Logout', 'تسجيل الخروج'),
+              style: const TextStyle(color: Colors.red),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.teal,
+              foregroundColor: Colors.white,
+            ),
+            child: Text(tr('OK', 'حسناً')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _onAddPropertyPressed() async {
+    final tr = AppLocaleController.tr;
+
+    if (!_isLoggedIn) {
+      _showRequireLoginDialog(tr('listing a property', 'رفع عقار'));
+      return;
+    }
+
+    if (_isCheckingHostStatus) return;
+
+    final data = await _fetchVerificationStatus(showLoading: true);
+    if (!mounted || data == null) return;
+
+    final bool canHost = data['canHost'] == true;
+    final String status = (data['verificationStatus'] ?? '').toString();
+    final String? clarificationMessage = data['clarificationMessage']
+        ?.toString();
+    final String? rejectionReason = data['rejectionReason']?.toString();
+    final note =
+        (clarificationMessage != null && clarificationMessage.trim().isNotEmpty)
+        ? clarificationMessage.trim()
+        : (rejectionReason != null && rejectionReason.trim().isNotEmpty)
+        ? rejectionReason.trim()
+        : null;
+
+    if (canHost || status == 'APPROVED') {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const HostDashboardScreen()),
+      );
+      return;
+    }
+
+    _showRequireVerificationDialog(status: status, note: note);
   }
 
   @override
@@ -62,30 +518,45 @@ class _HomeScreenState extends State<HomeScreen> {
     final tr = AppLocaleController.tr;
 
     final List<Map<String, dynamic>> categories = [
-      {'title': tr('Beaches', 'شواطئ'), 'icon': Icons.beach_access},
-      {'title': tr('Weekend Getaways', 'عطلات نهاية الأسبوع'), 'icon': Icons.weekend},
-      {'title': tr('City Stays', 'إقامات المدن'), 'icon': Icons.location_city},
+      {'title': tr('Beaches', 'شواطئ'), 'icon': Icons.beach_access_rounded},
+      {
+        'title': tr('Weekend Getaways', 'عطلات نهاية الأسبوع'),
+        'icon': Icons.weekend_rounded,
+      },
+      {
+        'title': tr('City Stays', 'إقامات المدن'),
+        'icon': Icons.location_city_rounded,
+      },
       {'title': tr('Luxury', 'الفخامة'), 'icon': Icons.diamond_outlined},
     ];
 
-    final List<Map<String, String>> featuredProperties = [
+    final List<Map<String, dynamic>> featuredProperties = [
       {
-        'title': tr('Beachfront Chalet - North Coast', 'شاليه بإطلالة مباشرة على البحر - الساحل الشمالي'),
+        'title': tr(
+          'Beachfront Chalet - North Coast',
+          'شاليه بإطلالة مباشرة على البحر - الساحل الشمالي',
+        ),
         'location': tr('North Coast, Egypt', 'الساحل الشمالي، مصر'),
         'price': '2,500',
         'type': tr('Chalet', 'شاليه'),
+        'rating': '4.9',
       },
       {
         'title': tr('Modern Apartment in Zamalek', 'شقة مودرن في قلب الزمالك'),
         'location': tr('Cairo, Egypt', 'القاهرة، مصر'),
         'price': '1,400',
         'type': tr('Apartment', 'شقة'),
+        'rating': '4.7',
       },
       {
-        'title': tr('Private Villa with Pool - El Gouna', 'فيلا خاصة بمسبح وحديقة - الجونة'),
+        'title': tr(
+          'Private Villa with Pool - El Gouna',
+          'فيلا خاصة بمسبح وحديقة - الجونة',
+        ),
         'location': tr('Hurghada, Egypt', 'الغردقة، مصر'),
         'price': '4,800',
         'type': tr('Villa', 'فيلا'),
+        'rating': '5.0',
       },
     ];
 
@@ -94,24 +565,91 @@ class _HomeScreenState extends State<HomeScreen> {
         : tr('Nov 20 - Nov 23', '20 نوفمبر - 23 نوفمبر');
 
     return Scaffold(
+      backgroundColor: const Color(0xFFF6F8F8),
       appBar: AppBar(
-        title: const Text('StayHub'),
+        elevation: 0,
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(
+                color: Colors.teal.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(
+                Icons.real_estate_agent_rounded,
+                color: Colors.teal,
+                size: 22,
+              ),
+            ),
+            const SizedBox(width: 10),
+            const Text(
+              'StayHub',
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                color: Colors.teal,
+                letterSpacing: 0.3,
+              ),
+            ),
+          ],
+        ),
         actions: [
           const LanguageToggleButton(),
-          TextButton.icon(
-            onPressed: () => _handleSwitchToHosting(context),
-            icon: const Icon(Icons.storefront, color: Colors.teal, size: 18),
-            label: Text(tr('Host Mode', 'وضع المضيف')),
+          const SizedBox(width: 4),
+
+          // أيقونة رفع عقار
+          Tooltip(
+            message: tr('List a Property', 'رفع عقار'),
+            child: Container(
+              margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 3),
+              decoration: BoxDecoration(
+                color: Colors.teal.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: IconButton(
+                onPressed: _isCheckingHostStatus ? null : _onAddPropertyPressed,
+                icon: _isCheckingHostStatus
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(
+                        Icons.add_home_work_outlined,
+                        color: Colors.teal,
+                      ),
+              ),
+            ),
           ),
-          IconButton(
-            tooltip: tr('Login', 'تسجيل الدخول'),
-            icon: const Icon(Icons.person_outline),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-              );
-            },
+
+          // أيقونة المستخدم
+          Tooltip(
+            message: _isLoggedIn
+                ? tr('Account Status', 'حالة الحساب')
+                : tr('Login', 'تسجيل الدخول'),
+            child: Container(
+              margin: const EdgeInsets.only(
+                top: 8,
+                bottom: 8,
+                left: 8,
+                right: 4,
+              ),
+              decoration: BoxDecoration(
+                color: _isLoggedIn
+                    ? Colors.teal
+                    : Colors.grey.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: IconButton(
+                onPressed: _onUserIconPressed,
+                icon: Icon(
+                  _isLoggedIn ? Icons.person : Icons.person_outline,
+                  color: _isLoggedIn ? Colors.white : Colors.grey.shade800,
+                ),
+              ),
+            ),
           ),
         ],
       ),
@@ -120,63 +658,81 @@ class _HomeScreenState extends State<HomeScreen> {
           padding: EdgeInsets.zero,
           children: [
             DrawerHeader(
-              decoration: const BoxDecoration(color: Colors.teal),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Colors.teal, Color(0xFF00695C)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  const Text('StayHub Wireframes',
-                      style: TextStyle(color: Colors.white, fontSize: 20)),
+                  const Text(
+                    'StayHub',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
                   Text(
-                    tr('Quick Navigation Across All Screens', 'التنقل السريع بين جميع الشاشات'),
+                    tr(
+                      'Quick Navigation Across All Screens',
+                      'التنقل السريع بين شاشات التطبيق',
+                    ),
                     style: const TextStyle(color: Colors.white70, fontSize: 12),
                   ),
                 ],
               ),
             ),
             ListTile(
-              leading: const Icon(Icons.home),
+              leading: const Icon(Icons.home_rounded),
               title: Text(tr('1. Home Page', '1. الصفحة الرئيسية (Home)')),
               onTap: () => Navigator.pop(context),
             ),
             ListTile(
-              leading: const Icon(Icons.search),
-              title: Text(tr('2. Search Results & Filters', '2. نتائج البحث والفلترة')),
+              leading: const Icon(Icons.search_rounded),
+              title: Text(
+                tr('2. Search Results & Filters', '2. نتائج البحث والفلترة'),
+              ),
               onTap: () {
                 Navigator.pop(context);
                 Navigator.push(
                   context,
                   MaterialPageRoute(
-                      builder: (_) => const SearchResultsScreen()),
+                    builder: (_) => const SearchResultsScreen(),
+                  ),
                 );
               },
             ),
             ListTile(
-              leading: const Icon(Icons.verified_user),
-              title: Text(tr('3. Host KYC Verification', '3. توثيق هوية المضيف (KYC)')),
+              leading: const Icon(Icons.verified_user_rounded),
+              title: Text(
+                tr('3. Host KYC Verification', '3. توثيق هوية المضيف (KYC)'),
+              ),
               onTap: () {
                 Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => const HostVerificationFormScreen()),
-                );
+                _openVerificationForm();
               },
             ),
             ListTile(
-              leading: const Icon(Icons.dashboard),
+              leading: const Icon(Icons.dashboard_rounded),
               title: Text(tr('4. Host Dashboard', '4. لوحة تحكم المضيف')),
               onTap: () {
                 Navigator.pop(context);
                 Navigator.push(
                   context,
                   MaterialPageRoute(
-                      builder: (_) => const HostDashboardScreen()),
+                    builder: (_) => const HostDashboardScreen(),
+                  ),
                 );
               },
             ),
             ListTile(
-              leading: const Icon(Icons.admin_panel_settings),
+              leading: const Icon(Icons.admin_panel_settings_rounded),
               title: Text(tr('5. Admin Panel', '5. لوحة تحكم المشرف')),
               onTap: () {
                 Navigator.pop(context);
@@ -188,8 +744,13 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const Divider(),
             ListTile(
-              leading: const Icon(Icons.language, color: Colors.teal),
-              title: Text(tr('Switch to Arabic (العربية)', 'التبديل إلى الإنجليزية (English)')),
+              leading: const Icon(Icons.language_rounded, color: Colors.teal),
+              title: Text(
+                tr(
+                  'Switch to Arabic (العربية)',
+                  'التبديل إلى الإنجليزية (English)',
+                ),
+              ),
               onTap: () {
                 AppLocaleController.toggleLanguage();
                 Navigator.pop(context);
@@ -204,132 +765,269 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Quick Search Bar (Location, Dates, Guests)
-            Card(
-              elevation: 1,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(color: Colors.grey.shade300),
+            // Hero Banner + Search Card
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF00796B), Color(0xFF004D40)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.teal.withValues(alpha: 0.22),
+                    blurRadius: 16,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
               ),
-              child: Padding(
-                padding: const EdgeInsets.all(12.0),
-                child: Column(
-                  children: [
-                    TextField(
-                      controller: _locationController,
-                      decoration: InputDecoration(
-                        labelText: tr('Location / Destination', 'المنطقة / الوجهة'),
-                        hintText: tr('e.g. North Coast, Cairo...', 'مثال: الساحل الشمالي، القاهرة...'),
-                        prefixIcon: const Icon(Icons.location_on_outlined),
-                        border: const OutlineInputBorder(),
-                        isDense: true,
-                      ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    tr(
+                      'Find your next stay',
+                      'اعثر على إقامتك المثالية بسهولة',
                     ),
-                    const SizedBox(height: 8),
-                    Row(
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    tr(
+                      'Curated apartments, villas, and coastal getaways.',
+                      'شقق وفيلات وشاليهات مختارة بعناية لرحلاتك.',
+                    ),
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.85),
+                      fontSize: 13,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Column(
                       children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () {
-                              setState(() {
-                                _altDates = !_altDates;
-                              });
-                            },
-                            icon: const Icon(Icons.calendar_today, size: 16),
-                            label: Text(selectedDates,
-                                style: const TextStyle(fontSize: 12)),
+                        TextField(
+                          controller: _locationController,
+                          decoration: InputDecoration(
+                            labelText: tr(
+                              'Location / Destination',
+                              'المنطقة / الوجهة',
+                            ),
+                            hintText: tr(
+                              'e.g. North Coast, Cairo...',
+                              'مثال: الساحل الشمالي، القاهرة...',
+                            ),
+                            prefixIcon: const Icon(
+                              Icons.location_on_outlined,
+                              color: Colors.teal,
+                            ),
+                            filled: true,
+                            fillColor: const Color(0xFFF6F8F8),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide.none,
+                            ),
+                            isDense: true,
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: OutlinedButton.icon(
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () {
+                                  setState(() {
+                                    _altDates = !_altDates;
+                                  });
+                                },
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 11,
+                                    horizontal: 10,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  side: BorderSide(color: Colors.grey.shade300),
+                                ),
+                                icon: const Icon(
+                                  Icons.calendar_today_rounded,
+                                  size: 16,
+                                  color: Colors.teal,
+                                ),
+                                label: Text(
+                                  selectedDates,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.grey.shade800,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () {
+                                  setState(() {
+                                    _guestsCount = (_guestsCount % 6) + 1;
+                                  });
+                                },
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 11,
+                                    horizontal: 10,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  side: BorderSide(color: Colors.grey.shade300),
+                                ),
+                                icon: const Icon(
+                                  Icons.people_outline_rounded,
+                                  size: 16,
+                                  color: Colors.teal,
+                                ),
+                                label: Text(
+                                  tr(
+                                    '$_guestsCount Guests',
+                                    '$_guestsCount ضيوف',
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.grey.shade800,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 46,
+                          child: ElevatedButton.icon(
                             onPressed: () {
-                              setState(() {
-                                _guestsCount = (_guestsCount % 6) + 1;
-                              });
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => SearchResultsScreen(
+                                    initialQuery:
+                                        _locationController.text.trim().isEmpty
+                                        ? null
+                                        : _locationController.text.trim(),
+                                  ),
+                                ),
+                              );
                             },
-                            icon: const Icon(Icons.people_outline, size: 16),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.teal,
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            icon: const Icon(Icons.search_rounded),
                             label: Text(
-                              tr('$_guestsCount Guests', '$_guestsCount ضيوف'),
-                              style: const TextStyle(fontSize: 12),
+                              tr('Search Properties', 'بحث عن عقار'),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton.icon(
-                        onPressed: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => SearchResultsScreen(
-                                initialQuery: _locationController.text.isEmpty
-                                    ? null
-                                    : _locationController.text,
-                              ),
-                            ),
-                          );
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.teal,
-                          foregroundColor: Colors.white,
-                        ),
-                        icon: const Icon(Icons.search),
-                        label: Text(tr('Search Properties', 'بحث عن عقار')),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 24),
 
             // Property Categories
             Text(
               tr('Browse by Category', 'تصفح حسب الفئة'),
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
             SizedBox(
-              height: 85,
+              height: 94,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: categories.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 10),
+                separatorBuilder: (_, __) => const SizedBox(width: 12),
                 itemBuilder: (context, index) {
                   final cat = categories[index];
                   return InkWell(
+                    borderRadius: BorderRadius.circular(16),
                     onTap: () {
                       Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (_) =>
-                              SearchResultsScreen(initialCategory: cat['title']),
+                          builder: (_) => SearchResultsScreen(
+                            initialCategory: cat['title'],
+                          ),
                         ),
                       );
                     },
                     child: Container(
-                      width: 125,
-                      padding: const EdgeInsets.all(8),
+                      width: 128,
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 12,
+                        horizontal: 10,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.white,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: Colors.grey.shade300),
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.04),
+                            blurRadius: 10,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
                       ),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(cat['icon'], color: Colors.teal),
-                          const SizedBox(height: 6),
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: Colors.teal.withValues(alpha: 0.1),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              cat['icon'],
+                              color: Colors.teal,
+                              size: 20,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
                           Text(
                             cat['title'],
                             textAlign: TextAlign.center,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 12),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ],
                       ),
@@ -338,7 +1036,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 },
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 24),
 
             // Featured & Recommended Properties
             Row(
@@ -346,17 +1044,27 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 Text(
                   tr('Featured & Recommended', 'العقارات المميزة والمقترحة'),
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
                 TextButton(
                   onPressed: () {
                     Navigator.push(
                       context,
                       MaterialPageRoute(
-                          builder: (_) => const SearchResultsScreen()),
+                        builder: (_) => const SearchResultsScreen(),
+                      ),
                     );
                   },
-                  child: Text(tr('View All', 'عرض الكل')),
+                  child: Text(
+                    tr('View All', 'عرض الكل'),
+                    style: const TextStyle(
+                      color: Colors.teal,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -367,13 +1075,21 @@ class _HomeScreenState extends State<HomeScreen> {
               itemCount: featuredProperties.length,
               itemBuilder: (context, index) {
                 final prop = featuredProperties[index];
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: BorderSide(color: Colors.grey.shade300),
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 14),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.05),
+                        blurRadius: 12,
+                        offset: const Offset(0, 5),
+                      ),
+                    ],
                   ),
                   child: InkWell(
+                    borderRadius: BorderRadius.circular(18),
                     onTap: () {
                       Navigator.push(
                         context,
@@ -389,51 +1105,139 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
-                          height: 130,
-                          width: double.infinity,
-                          decoration: BoxDecoration(
-                            color: Colors.grey.shade200,
-                            borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(12),
-                            ),
-                          ),
-                          child: Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                const Icon(Icons.image_outlined,
-                                    size: 40, color: Colors.grey),
-                                Text(
-                                  tr('[Property Image]', '[صورة العقار]'),
-                                  style: const TextStyle(color: Colors.grey),
+                        Stack(
+                          children: [
+                            Container(
+                              height: 145,
+                              width: double.infinity,
+                              decoration: BoxDecoration(
+                                color: Colors.teal.withValues(alpha: 0.08),
+                                borderRadius: const BorderRadius.vertical(
+                                  top: Radius.circular(18),
                                 ),
-                              ],
+                              ),
+                              child: Center(
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      Icons.apartment_rounded,
+                                      size: 42,
+                                      color: Colors.teal.withValues(
+                                        alpha: 0.65,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      tr('[Property Image]', '[صورة العقار]'),
+                                      style: TextStyle(
+                                        color: Colors.teal.shade800,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
-                          ),
+                            Positioned(
+                              top: 10,
+                              right: 10,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.92),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(
+                                  prop['type']!,
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.teal,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              top: 10,
+                              left: 10,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.65),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.star_rounded,
+                                      color: Colors.amber,
+                                      size: 14,
+                                    ),
+                                    const SizedBox(width: 3),
+                                    Text(
+                                      prop['rating']!,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                         Padding(
-                          padding: const EdgeInsets.all(12.0),
+                          padding: const EdgeInsets.all(14.0),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
                                 prop['title']!,
                                 style: const TextStyle(
-                                    fontSize: 15, fontWeight: FontWeight.bold),
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '${prop['location']} • ${prop['type']}',
-                                style: TextStyle(
-                                    color: Colors.grey.shade600, fontSize: 13),
+                              const SizedBox(height: 5),
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.place_outlined,
+                                    size: 15,
+                                    color: Colors.grey.shade600,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Expanded(
+                                    child: Text(
+                                      prop['location']!,
+                                      style: TextStyle(
+                                        color: Colors.grey.shade600,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(height: 6),
+                              const SizedBox(height: 8),
                               Text(
-                                tr('${prop['price']} EGP / night', '${prop['price']} ج.م / ليلة'),
+                                tr(
+                                  '${prop['price']} EGP / night',
+                                  '${prop['price']} ج.م / ليلة',
+                                ),
                                 style: const TextStyle(
                                   color: Colors.teal,
-                                  fontWeight: FontWeight.bold,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 14.5,
                                 ),
                               ),
                             ],
