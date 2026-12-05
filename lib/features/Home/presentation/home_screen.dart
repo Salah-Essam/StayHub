@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:stayhub/core/localization/app_locale.dart';
@@ -7,6 +9,7 @@ import 'package:stayhub/features/auth/data/auth_service.dart';
 import 'package:stayhub/features/auth/data/auth_storage.dart';
 import 'package:stayhub/features/auth/presentation/login_screen.dart';
 import 'package:stayhub/features/host_dashboard/presentation/host_dashboard_screen.dart';
+import 'package:stayhub/features/host_verification/presentation/admin_verification_list_screen.dart';
 import 'package:stayhub/features/host_verification/presentation/host_verification_form_screen.dart';
 import 'package:stayhub/features/host_verification/presentation/pending_screen.dart';
 import 'package:stayhub/features/listings/presentation/property_details_screen.dart';
@@ -51,6 +54,41 @@ class _HomeScreenState extends State<HomeScreen> {
   void dispose() {
     _locationController.dispose();
     super.dispose();
+  }
+
+  String _resolveUserRole() {
+    final directRole =
+        (_sessionUser?['role'] ?? _sessionUser?['userRole'] ?? '')
+            .toString()
+            .trim()
+            .toUpperCase();
+    if (directRole.isNotEmpty) {
+      return directRole.startsWith('ROLE_')
+          ? directRole.substring(5)
+          : directRole;
+    }
+
+    final token = _sessionToken;
+    if (token != null && token.contains('.')) {
+      try {
+        final parts = token.split('.');
+        if (parts.length == 3) {
+          final normalized = base64Url.normalize(parts[1]);
+          final decoded = utf8.decode(base64Url.decode(normalized));
+          final payload = jsonDecode(decoded);
+          if (payload is Map<String, dynamic>) {
+            final tokenRole =
+                (payload['role'] ?? payload['authorities'] ?? '')
+                    .toString()
+                    .toUpperCase();
+            if (tokenRole.contains('ADMIN')) return 'ADMIN';
+            if (tokenRole.contains('CUSTOMER')) return 'CUSTOMER';
+          }
+        }
+      } catch (_) {}
+    }
+
+    return 'CUSTOMER';
   }
 
   String _formatStatusLabel(String? rawStatus) {
@@ -423,6 +461,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (!mounted) return;
 
+    final role = _resolveUserRole();
+    final bool isAdmin = role == 'ADMIN';
     final email = _sessionUser?['email']?.toString();
     final firstName = _sessionUser?['firstName']?.toString() ?? '';
     final lastName = _sessionUser?['lastName']?.toString() ?? '';
@@ -439,15 +479,17 @@ class _HomeScreenState extends State<HomeScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
           children: [
-            const CircleAvatar(
-              backgroundColor: Colors.teal,
+            CircleAvatar(
+              backgroundColor: isAdmin ? Colors.indigo : Colors.teal,
               foregroundColor: Colors.white,
-              child: Icon(Icons.person),
+              child: Icon(
+                isAdmin ? Icons.admin_panel_settings_rounded : Icons.person,
+              ),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                tr('Signed In', 'أنت مسجل دخول بالفعل'),
+                tr('Account & Role', 'بيانات الحساب والصلاحية'),
                 style: const TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
@@ -460,15 +502,7 @@ class _HomeScreenState extends State<HomeScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              tr(
-                'You are currently logged in. A dedicated profile page is not available yet.',
-                'حسابك مسجل دخول حالياً في StayHub (لا توجد صفحة ملف شخصي مستقلة حتى الآن).',
-              ),
-              style: TextStyle(color: Colors.grey.shade700, height: 1.4),
-            ),
             if (fullName.isNotEmpty || (email != null && email.isNotEmpty)) ...[
-              const SizedBox(height: 12),
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(10),
@@ -495,7 +529,88 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
               ),
+              const SizedBox(height: 10),
             ],
+
+            // إظهار الـ Role الحالية بوضوح
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: isAdmin
+                    ? Colors.indigo.withValues(alpha: 0.1)
+                    : Colors.blueGrey.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: isAdmin
+                      ? Colors.indigo.withValues(alpha: 0.4)
+                      : Colors.blueGrey.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    isAdmin
+                        ? Icons.shield_rounded
+                        : Icons.account_circle_outlined,
+                    size: 19,
+                    color: isAdmin ? Colors.indigo : Colors.blueGrey.shade700,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      tr(
+                        'Role: $role',
+                        'نوع الحساب (Role): $role',
+                      ),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color:
+                            isAdmin ? Colors.indigo.shade800 : Colors.blueGrey.shade800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // خيار إضافي يظهر فقط للأدمن للانتقال لصفحات الأدمن
+            if (isAdmin) ...[
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            AdminVerificationListScreen(adminToken: _sessionToken),
+                      ),
+                    );
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.indigo,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  icon: const Icon(Icons.admin_panel_settings_rounded, size: 19),
+                  label: Text(
+                    tr(
+                      'Admin Verification Requests',
+                      'صفحات الأدمن — طلبات التوثيق',
+                    ),
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ),
+            ],
+
             const SizedBox(height: 12),
             _buildVerificationStatusBanner(status),
             if (!verified) ...[
@@ -563,7 +678,7 @@ class _HomeScreenState extends State<HomeScreen> {
         actions: [
           TextButton(
             onPressed: () async {
-              await AuthStorage.instance.clear(); // ← السطر الجديد
+              await AuthStorage.instance.clear();
               setState(() {
                 _sessionToken = null;
                 _sessionUser = null;
@@ -886,7 +1001,6 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Hero Banner + Search Card
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(18),
@@ -1081,7 +1195,6 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 24),
 
-            // Property Categories
             Text(
               tr('Browse by Category', 'تصفح حسب الفئة'),
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
@@ -1159,7 +1272,6 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 24),
 
-            // Featured & Recommended Properties
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
