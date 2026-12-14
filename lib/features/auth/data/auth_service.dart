@@ -16,14 +16,22 @@ class AuthTokens {
   });
 
   factory AuthTokens.fromJson(Map<String, dynamic> json) {
+    final rawUser = json['user'];
+    Map<String, dynamic>? parsedUser;
+    if (rawUser is Map<String, dynamic>) {
+      parsedUser = rawUser;
+    } else if (rawUser is Map) {
+      parsedUser = Map<String, dynamic>.from(rawUser);
+    }
+
     return AuthTokens(
-      accessToken: json['accessToken'] as String,
-      refreshToken: json['refreshToken'] as String,
-      tokenType: (json['tokenType'] as String?) ?? 'Bearer',
-      expiresIn: (json['expiresIn'] as int?) ?? 3600,
-      user: json['user'] is Map<String, dynamic>
-          ? json['user'] as Map<String, dynamic>
-          : null,
+      accessToken: (json['accessToken'] ?? '').toString(),
+      refreshToken: (json['refreshToken'] ?? '').toString(),
+      tokenType: ((json['tokenType'] as String?) ?? 'Bearer').trim(),
+      expiresIn: (json['expiresIn'] is int)
+          ? json['expiresIn'] as int
+          : int.tryParse('${json['expiresIn'] ?? ''}') ?? 3600,
+      user: parsedUser,
     );
   }
 }
@@ -56,9 +64,13 @@ class AuthService {
 
   void _saveTokens(AuthTokens tokens) {
     _accessToken = tokens.accessToken;
-    _refreshToken = tokens.refreshToken;
-    _dio.options.headers['Authorization'] =
-        '${tokens.tokenType}${tokens.accessToken}';
+    if (tokens.refreshToken.isNotEmpty) {
+      _refreshToken = tokens.refreshToken;
+    }
+    if (tokens.accessToken.isNotEmpty) {
+      final prefix = tokens.tokenType.isEmpty ? 'Bearer' : tokens.tokenType;
+      _dio.options.headers['Authorization'] = '$prefix ${tokens.accessToken}';
+    }
   }
 
   /// POST auth/register -> 201
@@ -110,11 +122,14 @@ class AuthService {
     );
 
     final data = response.data as Map<String, dynamic>;
-    final newAccess = data['accessToken'] as String;
-    final tokenType = (data['tokenType'] as String?) ?? 'Bearer';
+    final newAccess = (data['accessToken'] ?? '').toString();
+    if (newAccess.isEmpty) {
+      throw Exception('Empty access token from refresh endpoint');
+    }
+    final tokenType = ((data['tokenType'] as String?) ?? 'Bearer').trim();
 
     _accessToken = newAccess;
-    _dio.options.headers['Authorization'] = '$tokenType$newAccess';
+    _dio.options.headers['Authorization'] = '$tokenType $newAccess';
     return newAccess;
   }
 
@@ -124,7 +139,6 @@ class AuthService {
     String fallback = 'حدث خطأ غير متوقع، حاول مرة أخرى',
   }) {
     if (error is DioException) {
-      // 1. أخطاء الاتصال والشبكة قبل وصول رد من السيرفر
       switch (error.type) {
         case DioExceptionType.connectionTimeout:
         case DioExceptionType.sendTimeout:
@@ -141,9 +155,7 @@ class AuthService {
       final statusCode = error.response?.statusCode;
       final data = error.response?.data;
 
-      // 2. استخراج الرسالة إذا كان الرد بصيغة JSON Map
       if (data is Map<String, dynamic>) {
-        // أ) أخطاء Spring Bean Validation الافتراضية (@Valid -> MethodArgumentNotValidException)
         if (data['errors'] is List && (data['errors'] as List).isNotEmpty) {
           final errorsList = data['errors'] as List;
           final messages = errorsList
@@ -164,14 +176,12 @@ class AuthService {
           }
         }
 
-        // ب) حقل message القادم من GlobalExceptionHandler (ApiError)
         if (data['message'] != null &&
             data['message'].toString().trim().isNotEmpty &&
             data['message'].toString() != 'Validation failed') {
           return data['message'].toString();
         }
 
-        // ج) حقول بديلة مثل detail أو error
         if (data['detail'] != null &&
             data['detail'].toString().trim().isNotEmpty) {
           return data['detail'].toString();
@@ -184,12 +194,10 @@ class AuthService {
         }
       }
 
-      // 3. إذا رجع السيرفر نصاً مباشراً (String)
       if (data is String && data.trim().isNotEmpty) {
         return data.trim();
       }
 
-      // 4. رسائل افتراضية واضحة حسب كود الحالة HTTP
       if (statusCode == 400) {
         return 'البيانات المدخلة غير صحيحة (400 Bad Request).';
       }

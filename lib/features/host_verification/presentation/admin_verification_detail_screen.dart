@@ -121,17 +121,19 @@ class _AdminVerificationDetailScreenState
       );
 
       if (!mounted) return;
-      Navigator.pop(context); // إغلاق مؤشر التحميل
+      Navigator.pop(context);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('تم تحديث حالة الطلب بنجاح إلى: $decision'),
+          content: Text(
+            'تم تحديث حالة الطلب بنجاح إلى: ${_localizedStatus(decision)}',
+          ),
           backgroundColor: Colors.green,
         ),
       );
-      Navigator.pop(context, true); // العودة للقائمة مع إشارة لتحديث البيانات
+      Navigator.pop(context, true);
     } catch (e) {
       if (!mounted) return;
-      Navigator.pop(context); // إغلاق مؤشر التحميل
+      Navigator.pop(context);
       final msg = _parseAdminError(e, fallback: 'تعذر إرسال قرار المشرف.');
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(msg), backgroundColor: Colors.red.shade700),
@@ -183,7 +185,7 @@ class _AdminVerificationDetailScreenState
                     contentPadding: EdgeInsets.zero,
                     title: const Text('السماح بإعادة التقديم'),
                     value: retryAllowed,
-                    activeColor: Colors.teal,
+                    activeThumbColor: Colors.teal,
                     onChanged: (val) =>
                         setDialogState(() => retryAllowed = val),
                   ),
@@ -201,7 +203,7 @@ class _AdminVerificationDetailScreenState
                       for (final item in const {
                         'ID_FRONT': 'وجه البطاقة',
                         'ID_BACK': 'ظهر البطاقة',
-                        'SELFIE': 'السيلفي',
+                        'SELFIE_PHOTO': 'السيلفي',
                       }.entries)
                         FilterChip(
                           label: Text(item.value),
@@ -257,6 +259,147 @@ class _AdminVerificationDetailScreenState
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildFaceMatchCard(Map<String, dynamic>? faceMatch) {
+    if (faceMatch == null) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.grey.shade100,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Colors.grey.shade300),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.face_retouching_off_outlined,
+              color: Colors.grey.shade600,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'نتيجة مطابقة الوجه (AI): لا توجد نتيجة محفوظة لهذا الطلب بعد.',
+                style: TextStyle(
+                  color: Colors.grey.shade700,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final rawResult = (faceMatch['result'] ?? '')
+        .toString()
+        .trim()
+        .toUpperCase();
+    final isMatch = rawResult == 'MATCH';
+    final double rawSim = ((faceMatch['similarity'] ?? 0) as num).toDouble();
+    final double normalizedRatio = rawSim > 1.0 ? (rawSim / 100.0) : rawSim;
+    final double clampedRatio = normalizedRatio.clamp(0.0, 1.0);
+    final String percentageText = (clampedRatio * 100).toStringAsFixed(1);
+    final Color accentColor = isMatch
+        ? Colors.green.shade700
+        : Colors.red.shade700;
+    final Color bgColor = isMatch ? Colors.green.shade50 : Colors.red.shade50;
+    final Color borderColor = isMatch
+        ? Colors.green.shade300
+        : Colors.red.shade300;
+    final String statusText = isMatch
+        ? 'متطابق مع صورة البطاقة (MATCH)'
+        : rawResult.isEmpty
+        ? 'غير محدد'
+        : 'غير متطابق ($rawResult)';
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: 0.14),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  isMatch
+                      ? Icons.verified_user_rounded
+                      : Icons.face_retouching_natural,
+                  color: accentColor,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'نتيجة مطابقة الوجه بالذكاء الاصطناعي (Face Match)',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      statusText,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: accentColor,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: borderColor),
+                ),
+                child: Text(
+                  '$percentageText%',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: accentColor,
+                    fontSize: 13.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: LinearProgressIndicator(
+              value: clampedRatio,
+              minHeight: 8,
+              backgroundColor: Colors.white,
+              valueColor: AlwaysStoppedAnimation<Color>(accentColor),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -455,47 +598,9 @@ class _AdminVerificationDetailScreenState
                   ),
                   const SizedBox(height: 20),
 
-                  // شريط مطابقة الوجه
-                  if (faceMatch != null) ...[
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: faceMatch['result'] == 'MATCH'
-                            ? Colors.blue.shade50
-                            : Colors.orange.shade50,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: faceMatch['result'] == 'MATCH'
-                              ? Colors.blue.shade300
-                              : Colors.orange.shade300,
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.face_retouching_natural,
-                            color: faceMatch['result'] == 'MATCH'
-                                ? Colors.blue
-                                : Colors.orange.shade800,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              'مطابقة الوجه التلقائية: ${faceMatch['result']} (${(((faceMatch['similarity'] ?? 0) as num) * 100).toStringAsFixed(1)}%)',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: faceMatch['result'] == 'MATCH'
-                                    ? Colors.blue.shade800
-                                    : Colors.orange.shade900,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                  ],
+                  // نتيجة مطابقة الوجه للمشرف
+                  _buildFaceMatchCard(faceMatch),
+                  const SizedBox(height: 20),
 
                   // المستندات
                   const Text(
@@ -504,7 +609,6 @@ class _AdminVerificationDetailScreenState
                   ),
                   const SizedBox(height: 12),
 
-                  // عرض البطاقات
                   _AdminDocumentImageCard(
                     title: 'وجه البطاقة (ID Front)',
                     imageUrl: documents['idFrontUrl']?.toString(),
@@ -520,7 +624,6 @@ class _AdminVerificationDetailScreenState
                   ),
                   const SizedBox(height: 16),
 
-                  // عرض السيلفي (مربع ومصغر في الوسط)
                   Center(
                     child: SizedBox(
                       width: 220,
@@ -615,7 +718,6 @@ class _AdminVerificationDetailScreenState
     );
   }
 
-  // دوال مساعدة
   String _localizedStatus(String status) {
     switch (status.toUpperCase()) {
       case 'APPROVED':
@@ -662,24 +764,26 @@ class _AdminVerificationDetailScreenState
           children: [
             Icon(icon, size: 16, color: color),
             const SizedBox(width: 6),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
-                ),
-                Text(
-                  value,
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
-                    color: color,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
+                  Text(
+                    value,
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                      color: color,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -805,7 +909,7 @@ class _AdminDocumentImageCardState extends State<_AdminDocumentImageCard> {
                 : _bytes != null
                 ? Image.memory(
                     _bytes!,
-                    fit: BoxFit.contain, // تحتوي الصورة كاملة دون قص
+                    fit: BoxFit.contain,
                     width: double.infinity,
                   )
                 : Center(

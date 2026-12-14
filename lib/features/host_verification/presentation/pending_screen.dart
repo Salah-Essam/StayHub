@@ -6,8 +6,9 @@ import 'package:stayhub/features/host_verification/presentation/host_verificatio
 
 class PendingScreen extends StatefulWidget {
   final String? accessToken;
+  final Map<String, dynamic>? faceMatchResult;
 
-  const PendingScreen({super.key, this.accessToken});
+  const PendingScreen({super.key, this.accessToken, this.faceMatchResult});
 
   @override
   State<PendingScreen> createState() => _PendingScreenState();
@@ -96,8 +97,47 @@ class _PendingScreenState extends State<PendingScreen> {
     }
   }
 
+  Widget? _buildFaceMatchSummary() {
+    final fm = widget.faceMatchResult;
+    if (fm == null || fm.isEmpty) return null;
+
+    final rawResult = (fm['result'] ?? '').toString().trim().toUpperCase();
+    final simValue = fm['similarity'];
+    String? percentText;
+    if (simValue is num) {
+      final ratio = simValue > 1.0 ? simValue / 100.0 : simValue.toDouble();
+      percentText = '${(ratio.clamp(0.0, 1.0) * 100).toStringAsFixed(1)}%';
+    }
+
+    final isMatch = rawResult == 'MATCH';
+    final color = isMatch ? Colors.green.shade700 : Colors.blueGrey.shade700;
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 16),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      child: Text(
+        'فحص مطابقة الوجه: ${rawResult.isEmpty ? 'تم التنفيذ' : rawResult}'
+        '${percentText != null ? ' ($percentText)' : ''}',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          color: color,
+          fontWeight: FontWeight.bold,
+          fontSize: 13,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final faceMatchBanner = _buildFaceMatchSummary();
+
     return Scaffold(
       backgroundColor: const Color(0xFFF6F8F8),
       appBar: AppBar(
@@ -156,6 +196,7 @@ class _PendingScreenState extends State<PendingScreen> {
                     fontSize: 14,
                   ),
                 ),
+                if (faceMatchBanner != null) faceMatchBanner,
                 const SizedBox(height: 32),
                 SizedBox(
                   width: double.infinity,

@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:stayhub/core/localization/app_locale.dart';
+import 'package:stayhub/core/theme/app_colors.dart';
+import 'package:stayhub/core/theme/app_theme.dart';
 import 'package:stayhub/features/Home/presentation/home_screen.dart';
 import 'package:stayhub/features/auth/data/auth_storage.dart';
-import 'package:stayhub/features/auth/presentation/login_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -19,14 +20,10 @@ class MyApp extends StatelessWidget {
       builder: (context, locale, _) {
         final isArabic = locale.languageCode == 'ar';
         return MaterialApp(
-          title: 'StayHub Wireframes',
+          title: 'StayHub',
           debugShowCheckedModeBanner: false,
           locale: locale,
-          theme: ThemeData(
-            primarySwatch: Colors.teal,
-            useMaterial3: true,
-            scaffoldBackgroundColor: Colors.grey.shade50,
-          ),
+          theme: AppTheme.buildTheme(isAr: isArabic),
           builder: (context, child) {
             return Directionality(
               textDirection: isArabic ? TextDirection.rtl : TextDirection.ltr,
@@ -41,8 +38,8 @@ class MyApp extends StatelessWidget {
 }
 
 /// يقرأ الجلسة المحفوظة عند بدء التطبيق ويوجّه المستخدم:
-/// - لو فيه توكن محفوظ + "تذكرني" مفعّل → HomeScreen مباشرة.
-/// - غير كده → LoginScreen.
+/// - لو فيه توكن محفوظ + "تذكرني" مفعّل → HomeScreen بالجلسة المحفوظة.
+/// - غير كده → HomeScreen كزائر مع إمكانية تسجيل الدخول في أي وقت.
 class AppBootstrap extends StatefulWidget {
   const AppBootstrap({super.key});
 
@@ -79,7 +76,10 @@ class _AppBootstrapState extends State<AppBootstrap> {
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
           return const Scaffold(
-            body: Center(child: CircularProgressIndicator(color: Colors.teal)),
+            backgroundColor: AppColors.creamBg,
+            body: Center(
+              child: CircularProgressIndicator(color: AppColors.terracotta),
+            ),
           );
         }
 
@@ -90,7 +90,7 @@ class _AppBootstrapState extends State<AppBootstrap> {
             currentUser: result.user,
           );
         }
-        return const LoginScreen();
+        return const HomeScreen();
       },
     );
   }

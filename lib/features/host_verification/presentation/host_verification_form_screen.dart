@@ -187,10 +187,10 @@ class _HostVerificationFormScreenState
         ),
       });
 
+      Map<String, dynamic>? faceMatchResult;
       final dio = _buildDio();
       final response = await dio.post('/host-verifications', data: formData);
 
-      // محاولة تشغيل face-match إذا أرجع السيرفر id للطلب وأمكن الإرسال
       final createdData = response.data is Map<String, dynamic>
           ? response.data as Map<String, dynamic>
           : <String, dynamic>{};
@@ -209,10 +209,13 @@ class _HostVerificationFormScreenState
               'selfie_photo.jpg',
             ),
           });
-          await dio.post(
+          final fmResponse = await dio.post(
             '/host-verifications/$verificationId/face-match',
             data: faceMatchForm,
           );
+          if (fmResponse.data is Map<String, dynamic>) {
+            faceMatchResult = fmResponse.data as Map<String, dynamic>;
+          }
         } catch (_) {
           // لا نوقف نجاح إرسال طلب التوثيق إذا كان face-match يُنفذ تلقائياً في الباك إند
         }
@@ -232,7 +235,10 @@ class _HostVerificationFormScreenState
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(
-          builder: (_) => PendingScreen(accessToken: widget.accessToken),
+          builder: (_) => PendingScreen(
+            accessToken: widget.accessToken,
+            faceMatchResult: faceMatchResult,
+          ),
         ),
       );
     } catch (e) {
@@ -488,14 +494,14 @@ class _HostVerificationFormScreenState
                     // صورة السيلفي (مربعة 1:1) - وتوضع في المنتصف لتكون أصغر وأكثر واقعية
                     Center(
                       child: SizedBox(
-                        width: 200, // عرض ثابت للسيلفي
+                        width: 200,
                         child: _ImageUploadCard(
                           title: 'صورة شخصية حية (سيلفي)',
                           selectedFile: _model.selfiePhoto,
                           previewBytes: _selfieBytes,
                           existingUrl: _existingSelfieUrl,
                           icon: Icons.camera_alt_outlined,
-                          aspectRatio: 1.0, // مربعة
+                          aspectRatio: 1.0,
                           onTap: () => _pickImage(
                             kIsWeb ? ImageSource.gallery : ImageSource.camera,
                             slot: 'selfie',
@@ -556,7 +562,7 @@ class _ImageUploadCard extends StatelessWidget {
   final Uint8List? previewBytes;
   final String? existingUrl;
   final IconData icon;
-  final double aspectRatio; // خاصية جديدة لتحديد أبعاد البطاقة
+  final double aspectRatio;
   final VoidCallback onTap;
 
   const _ImageUploadCard({
@@ -565,7 +571,7 @@ class _ImageUploadCard extends StatelessWidget {
     this.previewBytes,
     this.existingUrl,
     this.icon = Icons.photo_library_outlined,
-    this.aspectRatio = 1.58, // القيمة الافتراضية للبطاقات
+    this.aspectRatio = 1.58,
     required this.onTap,
   });
 
@@ -623,7 +629,6 @@ class _ImageUploadCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(12),
                       child: imageWidget,
                     ),
-                    // أيقونة صغيرة للدلالة على إمكانية التغيير
                     Positioned(
                       bottom: 8,
                       right: 8,
